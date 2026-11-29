@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
-import { Mail, Lock, ArrowRight, ArrowLeft } from "lucide-react";
+import { Mail, Lock, ArrowRight, ArrowLeft, Zap, Eye, EyeOff } from "lucide-react";
 import "../components/styles/login.css";
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
@@ -12,12 +12,13 @@ export default function Login() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-
-  // Forgot password states
+  const [showPassword, setShowPassword] = useState(false);
   const [isForgot, setIsForgot] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotNewPassword, setForgotNewPassword] = useState("");
   const [forgotConfirmPassword, setForgotConfirmPassword] = useState("");
+  const [showForgotNewPassword, setShowForgotNewPassword] = useState(false);
+  const [showForgotConfirmPassword, setShowForgotConfirmPassword] = useState(false);
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
@@ -26,11 +27,9 @@ export default function Login() {
     e.preventDefault();
     try {
       const user = await login(email, password);
-      navigate(user.role === "admin" ? "/admin/dashboard" : "/employee/dashboard", {
-        replace: true,
-      });
+      navigate(user.role === "admin" ? "/admin/dashboard" : "/employee/dashboard", { replace: true });
     } catch {
-      // error is already captured in useAuth().error and shown below
+      // The authentication context exposes the error in the form.
     }
   }
 
@@ -56,7 +55,7 @@ export default function Login() {
       if (!res.ok) {
         setForgotError(data.detail || data.email?.[0] || data.new_password?.[0] || "Failed to update password");
       } else {
-        setForgotSuccess("Password updated successfully! Redirecting to sign in...");
+        setForgotSuccess("Password updated successfully. Redirecting to sign in...");
         setEmail(forgotEmail);
         setPassword(forgotNewPassword);
         setTimeout(() => {
@@ -71,81 +70,74 @@ export default function Login() {
     }
   }
 
+  const openForgotPassword = () => {
+    setForgotEmail(email);
+    setForgotNewPassword("");
+    setForgotConfirmPassword("");
+    setForgotError(null);
+    setForgotSuccess(null);
+    setIsForgot(true);
+  };
+
+  const returnToSignIn = () => {
+    setIsForgot(false);
+    setForgotError(null);
+    setForgotSuccess(null);
+  };
+
   return (
     <div className="login-page">
-      {/* ───────────────── BRAND HEADER ───────────────── */}
-      <div className="login-brand-header">
-        <div className="login-brand-badge">
-          <div className="login-brand-icon">⚡</div>
-          <span className="login-brand-badge-text">HRMS Workspace</span>
-        </div>
-        <h1 className="login-brand-title">Interactive Team Portal</h1>
-        <p className="login-brand-sub">Track tasks, attendance, and project workflows</p>
-      </div>
-
-      {/* ───────────────── CENTERED CARD ───────────────── */}
-      <div className="login-card">
-        {!isForgot ? (
-          <>
-            <h2 className="login-card-title">Sign in to your dashboard</h2>
-            <p className="login-subtitle">
-              Enter your credentials to access your workspace.
-            </p>
+      <main className="login-shell">
+        <section className="login-form-panel">
+          {!isForgot ? (
+            <>
+              <div className="login-form-heading">
+                <img className="login-company-logo" src="/logo.png" alt="Billion" />
+                <span className="login-eyebrow">HRMS WORKSPACE</span>
+                <h1 className="login-card-title">Hello!</h1>
+                <p className="login-subtitle">Sign in to your account</p>
+              </div>
 
               <form onSubmit={handleSubmit} className="login-form">
-                <div className="login-field">
-                  <label className="login-label">Email</label>
-                  <div className="login-input-wrap">
-                    <Mail size={15} className="login-input-icon" />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@company.com"
-                      className="login-input-with-icon"
-                      autoFocus
-                      required
-                    />
-                  </div>
+                <div className="login-input-wrap">
+                  <Mail size={18} className="login-input-icon" />
+                  <input
+                    aria-label="Email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email address"
+                    className="login-input-with-icon"
+                    autoFocus
+                    required
+                  />
                 </div>
 
-                <div className="login-field">
-                  <label className="login-label">Password</label>
-                  <div className="login-input-wrap">
-                    <Lock size={15} className="login-input-icon" />
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter your password"
-                      className="login-input-with-icon"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: -6 }}>
+                <div className="login-input-wrap">
+                  <Lock size={18} className="login-input-icon" />
+                  <input
+                    aria-label="Password"
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Password"
+                    className="login-input-with-icon"
+                    required
+                  />
                   <button
                     type="button"
-                    onClick={() => {
-                      setForgotEmail(email);
-                      setForgotNewPassword("");
-                      setForgotConfirmPassword("");
-                      setForgotError(null);
-                      setForgotSuccess(null);
-                      setIsForgot(true);
-                    }}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "#A72B73",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      padding: 0,
-                      fontFamily: "'Poppins', sans-serif",
-                    }}
+                    className="login-password-toggle"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((visible) => !visible)}
                   >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+
+                <div className="login-form-options">
+                  <span className="login-secure-note">Secure sign in</span>
+                  <button type="button" className="login-text-button" onClick={openForgotPassword}>
                     Forgot password?
                   </button>
                 </div>
@@ -153,121 +145,106 @@ export default function Login() {
                 {error && <div className="login-error-box">{error}</div>}
 
                 <button type="submit" disabled={loading} className="login-button">
-                  {loading ? "Signing in..." : (
-                    <>
-                      Sign In <ArrowRight size={14} />
-                    </>
-                  )}
+                  {loading ? "Signing in..." : <>Sign In <ArrowRight size={16} /></>}
                 </button>
               </form>
             </>
           ) : (
             <>
-              <h2 className="login-card-title">Reset your password</h2>
-              <p className="login-subtitle">
-                Enter your registered email and your new password.
-              </p>
+              <button type="button" className="login-back-button" onClick={returnToSignIn}>
+                <ArrowLeft size={15} /> Back to sign in
+              </button>
+              <div className="login-form-heading">
+                <span className="login-eyebrow">ACCOUNT ACCESS</span>
+                <h1 className="login-card-title">Reset password</h1>
+                <p className="login-subtitle">Choose a new password for your workspace account.</p>
+              </div>
 
               <form onSubmit={handleForgotSubmit} className="login-form">
-                <div className="login-field">
-                  <label className="login-label">Registered Email</label>
-                  <div className="login-input-wrap">
-                    <Mail size={15} className="login-input-icon" />
-                    <input
-                      type="email"
-                      value={forgotEmail}
-                      onChange={(e) => setForgotEmail(e.target.value)}
-                      placeholder="you@company.com"
-                      className="login-input-with-icon"
-                      autoFocus
-                      required
-                    />
-                  </div>
+                <div className="login-input-wrap">
+                  <Mail size={18} className="login-input-icon" />
+                  <input
+                    aria-label="Registered email"
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="Registered email"
+                    className="login-input-with-icon"
+                    autoFocus
+                    required
+                  />
                 </div>
-
-                <div className="login-field">
-                  <label className="login-label">New Password</label>
-                  <div className="login-input-wrap">
-                    <Lock size={15} className="login-input-icon" />
-                    <input
-                      type="password"
-                      value={forgotNewPassword}
-                      onChange={(e) => setForgotNewPassword(e.target.value)}
-                      placeholder="Enter new password"
-                      className="login-input-with-icon"
-                      required
-                    />
-                  </div>
+                <div className="login-input-wrap">
+                  <Lock size={18} className="login-input-icon" />
+                  <input
+                    aria-label="New password"
+                    type={showForgotNewPassword ? "text" : "password"}
+                    value={forgotNewPassword}
+                    onChange={(e) => setForgotNewPassword(e.target.value)}
+                    placeholder="New password"
+                    className="login-input-with-icon"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="login-password-toggle"
+                    aria-label={showForgotNewPassword ? "Hide new password" : "Show new password"}
+                    aria-pressed={showForgotNewPassword}
+                    onClick={() => setShowForgotNewPassword((visible) => !visible)}
+                  >
+                    {showForgotNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </div>
-
-                <div className="login-field">
-                  <label className="login-label">Confirm New Password</label>
-                  <div className="login-input-wrap">
-                    <Lock size={15} className="login-input-icon" />
-                    <input
-                      type="password"
-                      value={forgotConfirmPassword}
-                      onChange={(e) => setForgotConfirmPassword(e.target.value)}
-                      placeholder="Re-enter new password"
-                      className="login-input-with-icon"
-                      required
-                    />
-                  </div>
+                <div className="login-input-wrap">
+                  <Lock size={18} className="login-input-icon" />
+                  <input
+                    aria-label="Confirm new password"
+                    type={showForgotConfirmPassword ? "text" : "password"}
+                    value={forgotConfirmPassword}
+                    onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    className="login-input-with-icon"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="login-password-toggle"
+                    aria-label={showForgotConfirmPassword ? "Hide confirmation password" : "Show confirmation password"}
+                    aria-pressed={showForgotConfirmPassword}
+                    onClick={() => setShowForgotConfirmPassword((visible) => !visible)}
+                  >
+                    {showForgotConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </div>
 
                 {forgotError && <div className="login-error-box">{forgotError}</div>}
-                {forgotSuccess && (
-                  <div
-                    style={{
-                      background: "rgba(16, 185, 129, 0.1)",
-                      color: "#10b981",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      borderRadius: "var(--radius-sm)",
-                      padding: "10px 12px",
-                      border: "1px solid rgba(16, 185, 129, 0.2)",
-                    }}
-                  >
-                    {forgotSuccess}
-                  </div>
-                )}
+                {forgotSuccess && <div className="login-success-box">{forgotSuccess}</div>}
 
                 <button type="submit" disabled={forgotLoading} className="login-button">
                   {forgotLoading ? "Updating..." : "Update Password"}
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsForgot(false);
-                    setForgotError(null);
-                    setForgotSuccess(null);
-                  }}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "var(--text-secondary)",
-                    fontSize: "12.5px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    padding: "8px 0 0",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 6,
-                    fontFamily: "'Poppins', sans-serif",
-                  }}
-                >
-                  <ArrowLeft size={14} /> Back to Sign In
-                </button>
               </form>
             </>
           )}
-        </div>
+          <div className="login-footer-note">Protected by HRMS Security</div>
+        </section>
 
-        <div className="login-footer-note">
-          Protected by HRMS Security • All Rights Reserved
-        </div>
-      </div>
-    );
-  }
+        <aside className="login-welcome-panel">
+          <div className="login-welcome-content">
+            <div className="login-brand-badge">
+              <span className="login-brand-icon"><Zap size={16} fill="currentColor" /></span>
+              <span className="login-brand-badge-text">HRMS Workspace</span>
+            </div>
+            <span className="login-welcome-kicker">YOUR WORK, IN SYNC</span>
+            <h2 className="login-brand-title">Interactive Team Portal</h2>
+            <p className="login-brand-sub">Track tasks, attendance, and project workflows</p>
+            <div className="login-welcome-rule" />
+            <p className="login-welcome-detail">One workspace for your team and everyday work.</p>
+          </div>
+        </aside>
+      </main>
+
+      <div className="login-page-footer">HRMS Workspace <span>/</span> All rights reserved</div>
+    </div>
+  );
+}

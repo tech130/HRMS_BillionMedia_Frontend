@@ -29,6 +29,7 @@ import {
     XAxis,
     YAxis,
     CartesianGrid,
+    ReferenceLine,
     Tooltip as RechartsTooltip,
     Cell,
 } from "recharts";
@@ -122,6 +123,7 @@ interface EmployeeOption {
 
 interface Props {
     role: "admin" | "employee";
+    isTeamLead?: boolean;
     initialEmployeeId?: number;
     selectedEmployeeIdProp?: string | number;
     onEmployeeChange?: (id: string | number) => void;
@@ -129,6 +131,7 @@ interface Props {
 
 export default function WeeklyTaskAllocationChart({
     role,
+    isTeamLead = false,
     initialEmployeeId,
     selectedEmployeeIdProp,
     onEmployeeChange,
@@ -158,6 +161,8 @@ export default function WeeklyTaskAllocationChart({
     const [activeDayModal, setActiveDayModal] = useState<DayTracking | null>(null);
 
     const isAllEmployees = role === "admin" && (selectedEmployeeId === "all" || !selectedEmployeeId);
+    const isTeamAggregate = isTeamLead && selectedEmployeeId === "team";
+    const isAggregate = isAllEmployees || isTeamAggregate;
     const employeeCount = actorInfo?.active_employees_count || 1;
 
     // Fetch tracking data from backend with retry logic
@@ -167,10 +172,10 @@ export default function WeeklyTaskAllocationChart({
 
         let url = `${BASE_URL}/api/tasks/reports/assigned_hours_tracking/?week_date=${weekDateStr}`;
 
-        if (role === "admin") {
-            if (selectedEmployeeId && selectedEmployeeId !== "all") {
-                url += `&employee_id=${selectedEmployeeId}`;
-            }
+        if (role === "admin" && selectedEmployeeId && selectedEmployeeId !== "all") {
+            url += `&employee_id=${selectedEmployeeId}`;
+        } else if (isTeamLead && selectedEmployeeId) {
+            url += `&employee_id=${selectedEmployeeId}`;
         }
 
         fetch(url, { headers: { ...authHeaders() } })
@@ -182,7 +187,7 @@ export default function WeeklyTaskAllocationChart({
                 setMonthData(res.month_tracking || null);
                 setWeekData(res.week_tracking || null);
                 setActorInfo(res.actor || null);
-                if (role === "admin" && Array.isArray(res.employees)) {
+                if (Array.isArray(res.employees)) {
                     setEmployeesList(res.employees);
                 }
             })
@@ -194,7 +199,7 @@ export default function WeeklyTaskAllocationChart({
                 }
             })
             .finally(() => setLoading(false));
-    }, [selectedDate, selectedEmployeeId, role]);
+    }, [selectedDate, selectedEmployeeId, role, isTeamLead]);
 
     useEffect(() => {
         fetchData();
@@ -215,17 +220,17 @@ export default function WeeklyTaskAllocationChart({
 
     // Reference target line value based on mode
     const dailyTargetHours = useMemo(() => {
-        if (!isAllEmployees || metricMode === "average") {
+        if (!isAggregate || metricMode === "average") {
             return 8.0;
         }
         return Math.round(8.0 * employeeCount * 10) / 10;
-    }, [isAllEmployees, metricMode, employeeCount]);
+    }, [isAggregate, metricMode, employeeCount]);
 
     // Chart data items
     const chartData = useMemo(() => {
         if (!weekData || !weekData.days) return [];
         return weekData.days.map((d) => {
-            const isAvg = isAllEmployees && metricMode === "average";
+            const isAvg = isAggregate && metricMode === "average";
             const displayHours = isAvg
                 ? (d.average_assigned_hours ?? Math.round((d.assigned_hours / employeeCount) * 100) / 100)
                 : d.assigned_hours;
@@ -253,10 +258,14 @@ export default function WeeklyTaskAllocationChart({
                 status,
             };
         });
-    }, [weekData, isAllEmployees, metricMode, employeeCount, dailyTargetHours]);
+    }, [weekData, isAggregate, metricMode, employeeCount, dailyTargetHours]);
+    const targetDaysMet = chartData.filter((day) => !day.is_sunday && day.assigned >= day.target).length;
+    const targetWorkdays = weekData?.total_week_working_days ?? 6;
 
     const getBarColor = (item: any) => {
         if (item.is_sunday) return "#a1a1aa"; // Gray for Sunday holiday
+        if (item.assigned > item.target) return "#f97373";
+        if (item.assigned >= item.target && item.target > 0) return "#10b981";
         if (item.assigned > 0) return "#3b82f6"; // Primary blue for assigned work
         return "#cbd5e1"; // Light slate for 0h
     };
@@ -295,7 +304,7 @@ export default function WeeklyTaskAllocationChart({
                 </div>
 
                 <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: 8, marginTop: 4 }}>
-                    {isAllEmployees ? (
+                    {isAggregate ? (
                         <>
                             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
                                 <span style={{ color: "#64748b" }}>Average per Employee:</span>
@@ -374,8 +383,8 @@ export default function WeeklyTaskAllocationChart({
             className="db-chart-card"
             style={{
                 borderRadius: "var(--radius-card, 12px)",
-                border: "1px solid var(--border, #e2e8f0)",
-                boxShadow: "none",
+                    border: "1px solid var(--border, #e2e8f0)",
+                    boxShadow: "0 8px 24px rgba(15, 23, 42, 0.05)",
                 marginBottom: 20,
             }}
             bodyStyle={{ padding: "18px 20px" }}
@@ -414,8 +423,8 @@ export default function WeeklyTaskAllocationChart({
                     <p style={{ fontSize: 11, color: "var(--text-muted, #64748b)", margin: "4px 0 0" }}>
                         Tracking daily task hours assigned out of standard workday &bull; Sunday is weekly off &bull; Viewing:{" "}
                         <strong>{actorInfo?.name || "All Employees"}</strong>
-                        {isAllEmployees
-                            ? ` (${employeeCount} active staff, displaying ${metricMode === "average" ? "average per employee" : "total team workload"})`
+                        {isAggregate
+                            ? ` (${employeeCount} ${isAllEmployees ? "active staff" : "team members"}, displaying ${metricMode === "average" ? "average per person" : "team total"})`
                             : ""}
                     </p>
                 </div>
@@ -423,7 +432,7 @@ export default function WeeklyTaskAllocationChart({
                 {/* Right controls */}
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     {/* View Mode Toggle when viewing All Employees */}
-                    {isAllEmployees && (
+                    {(role === "admin" || isTeamLead) && (
                         <Segmented
                             value={metricMode}
                             onChange={(val) => setMetricMode(val as "average" | "team_total")}
@@ -442,9 +451,9 @@ export default function WeeklyTaskAllocationChart({
                             style={{ width: 175, fontSize: 12 }}
                             placeholder="Filter by employee"
                         >
-                            <Select.Option value="all">
+                            <Select.Option value={isTeamLead ? "team" : "all"}>
                                 <TeamOutlined style={{ marginRight: 6 }} />
-                                All Employees
+                                {isTeamLead ? "My Team" : "All Employees"}
                             </Select.Option>
                             {employeesList.map((emp) => (
                                 <Select.Option key={emp.id} value={String(emp.id)}>
@@ -507,21 +516,21 @@ export default function WeeklyTaskAllocationChart({
             <div
                 style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
                     gap: 12,
-                    background: "var(--bg-stat, #f8fafc)",
-                    padding: "12px 16px",
+                    background: "transparent",
+                    padding: 0,
                     borderRadius: 10,
-                    border: "1px solid var(--border, #e2e8f0)",
+                    border: "none",
                     marginBottom: 16,
+                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
                 }}
             >
                 {/* 1. Week Work Assigned */}
-                <div>
+                <div className="wta-metric-card">
                     <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #64748b)", display: "flex", alignItems: "center", gap: 5 }}>
                         <ClockCircleOutlined /> Week Assigned Hours
                     </div>
-                    {isAllEmployees && metricMode === "average" ? (
+                    {isAggregate && metricMode === "average" ? (
                         <>
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
                                 {weekData?.average_week_assigned_hours ?? 0}{" "}
@@ -536,7 +545,7 @@ export default function WeeklyTaskAllocationChart({
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
                                 {weekData?.total_week_assigned_hours ?? 0}{" "}
                                 <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>
-                                    / {isAllEmployees ? `${weekData?.total_team_week_hours ?? 144} hrs (Team)` : "48 hrs"}
+                                    / {isAggregate ? `${weekData?.total_team_week_hours ?? 144} hrs (Team)` : "48 hrs"}
                                 </span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
@@ -547,11 +556,11 @@ export default function WeeklyTaskAllocationChart({
                 </div>
 
                 {/* 2. Monthly Work Assigned */}
-                <div>
+                <div className="wta-metric-card">
                     <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #64748b)", display: "flex", alignItems: "center", gap: 5 }}>
                         <CalendarOutlined /> Month Work Assigned ({monthData?.month_name || "Current Month"})
                     </div>
-                    {isAllEmployees && metricMode === "average" ? (
+                    {isAggregate && metricMode === "average" ? (
                         <>
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
                                 {monthData?.average_assigned_hours ?? 0}{" "}
@@ -566,7 +575,7 @@ export default function WeeklyTaskAllocationChart({
                             <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
                                 {monthData?.assigned_hours ?? 0}{" "}
                                 <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>
-                                    / {isAllEmployees ? `${monthData?.total_team_working_hours ?? 648} hrs (Team)` : `${monthData?.total_working_hours ?? 216} hrs`}
+                                    / {isAggregate ? `${monthData?.total_team_working_hours ?? 648} hrs (Team)` : `${monthData?.total_working_hours ?? 216} hrs`}
                                 </span>
                             </div>
                             <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
@@ -577,7 +586,7 @@ export default function WeeklyTaskAllocationChart({
                 </div>
 
                 {/* 3. Monthly Workdays & Schedule Policy */}
-                <div>
+                <div className="wta-metric-card">
                     <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #64748b)", display: "flex", alignItems: "center", gap: 5 }}>
                         <CheckCircleOutlined style={{ color: "#10b981" }} /> Work Policy & Schedule
                     </div>
@@ -590,17 +599,28 @@ export default function WeeklyTaskAllocationChart({
                 </div>
 
                 {/* 4. Overtime / Balance Status */}
-                <div>
+                <div className="wta-metric-card">
                     <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #64748b)", display: "flex", alignItems: "center", gap: 5 }}>
                         <WarningOutlined style={{ color: (monthData?.remaining_hours ?? 0) <= 0 ? "#ef4444" : "#3b82f6" }} /> Month Balance Hours
                     </div>
                     <div style={{ fontSize: 18, fontWeight: 700, color: (monthData?.remaining_hours ?? 0) > 0 ? "#2563eb" : "#ef4444", marginTop: 2 }}>
-                        {isAllEmployees && metricMode === "average"
+                        {isAggregate && metricMode === "average"
                             ? `${Math.round(Math.max(0, (monthData?.total_working_hours ?? 216) - (monthData?.average_assigned_hours ?? 0)) * 100) / 100} hrs`
                             : `${monthData?.remaining_hours ?? 0} hrs`}
                     </div>
                     <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
                         Available capacity left in {monthData?.month_name || "this month"}
+                    </div>
+                </div>
+                <div className="wta-metric-card">
+                    <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #64748b)", display: "flex", alignItems: "center", gap: 5 }}>
+                        <CheckCircleOutlined style={{ color: "#10b981" }} /> Days Meeting Target
+                    </div>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text-primary, #0f172a)", marginTop: 2 }}>
+                        {targetDaysMet} <span style={{ fontSize: 12, fontWeight: 500, color: "#64748b" }}>/ {targetWorkdays} workdays</span>
+                    </div>
+                    <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
+                        {isAggregate && metricMode === "team_total" ? "Team daily allocation reached target" : "At least 8 assigned hours per day"}
                     </div>
                 </div>
             </div>
@@ -631,9 +651,22 @@ export default function WeeklyTaskAllocationChart({
                                 fontSize={11}
                                 tickLine={false}
                                 unit="h"
-                                domain={[0, (dataMax: number) => Math.max(10, Math.ceil(dataMax + 2))]}
+                                domain={[0, (dataMax: number) => Math.max(10, Math.ceil(dataMax + 2), Math.ceil(dailyTargetHours + 2))]}
                             />
                             <RechartsTooltip content={<CustomTooltip />} />
+                            <ReferenceLine
+                                y={dailyTargetHours}
+                                stroke="#e11d48"
+                                strokeDasharray="6 4"
+                                strokeWidth={2}
+                                label={{
+                                    value: `${dailyTargetHours}h daily target`,
+                                    fill: "#be123c",
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    position: "insideTopRight",
+                                }}
+                            />
                             <Bar
                                 dataKey="assigned"
                                 radius={[6, 6, 0, 0]}
@@ -665,7 +698,19 @@ export default function WeeklyTaskAllocationChart({
                 >
                     <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span style={{ width: 10, height: 10, borderRadius: 2, background: "#3b82f6" }} />
-                        Task Hours Assigned
+                        {isAggregate && metricMode === "team_total" ? "Below team target" : "Below 8h target"}
+                    </span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ width: 18, height: 0, borderTop: "2px dashed #e11d48" }} />
+                        {isAggregate && metricMode === "team_total" ? `${dailyTargetHours}h team target` : "8h daily target (Mon–Sat)"}
+                    </span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ width: 10, height: 10, borderRadius: 2, background: "#10b981" }} />
+                        Target met
+                    </span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ width: 10, height: 10, borderRadius: 2, background: "#f97373" }} />
+                        Above target
                     </span>
                     <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span style={{ width: 10, height: 10, borderRadius: 2, background: "#a1a1aa" }} />
@@ -686,7 +731,7 @@ export default function WeeklyTaskAllocationChart({
                                 <Tag color="default">Weekly Off</Tag>
                             ) : (
                                 <Tag color="blue">
-                                    {isAllEmployees
+                                    {isAggregate
                                         ? `Total: ${activeDayModal.assigned_hours}h | Avg: ${activeDayModal.average_assigned_hours ?? Math.round((activeDayModal.assigned_hours / employeeCount) * 100) / 100}h`
                                         : `${activeDayModal.assigned_hours}h Assigned`}
                                 </Tag>
@@ -708,7 +753,7 @@ export default function WeeklyTaskAllocationChart({
                         <div
                             style={{
                                 display: "grid",
-                                gridTemplateColumns: isAllEmployees ? "1fr 1fr 1fr" : "1fr 1fr",
+                                gridTemplateColumns: isAggregate ? "1fr 1fr 1fr" : "1fr 1fr",
                                 gap: 10,
                                 background: "#f8fafc",
                                 padding: "10px 14px",
@@ -723,7 +768,7 @@ export default function WeeklyTaskAllocationChart({
                                     {activeDayModal.tasks?.length ?? 0}
                                 </div>
                             </div>
-                            {isAllEmployees && (
+                            {isAggregate && (
                                 <div>
                                     <div style={{ fontSize: 11, color: "#64748b" }}>Avg/Person</div>
                                     <div style={{ fontSize: 16, fontWeight: 700, color: "#2563eb" }}>

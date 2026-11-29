@@ -5,7 +5,7 @@
 // just the actions they personally clicked.
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { Table, Button, Input, Select, message } from "antd";
+import { Table, Button, Input, Select, DatePicker, message } from "antd";
 import { SearchOutlined, ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
@@ -97,15 +97,22 @@ export default function Audit_History_Employee() {
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
     const [actionFilter, setActionFilter] = useState<string | undefined>(undefined);
+    const [dateRange, setDateRange] = useState<[string, string] | null>(null);
 
     const fetchActivity = useCallback(() => {
         setLoading(true);
-        fetch(`${BASE_URL}/api/tasks/my_activity/`, { headers: { ...authHeaders() } })
+        const params = new URLSearchParams();
+        if (actionFilter) params.set("action", actionFilter);
+        if (dateRange) {
+            params.set("start_date", dateRange[0]);
+            params.set("end_date", dateRange[1]);
+        }
+        fetch(`${BASE_URL}/api/tasks/my_activity/?${params.toString()}`, { headers: { ...authHeaders() } })
             .then((r) => r.json())
             .then((d) => setRows(Array.isArray(d) ? d : d.results || []))
             .catch(() => message.error("Failed to load your activity history"))
             .finally(() => setLoading(false));
-    }, []);
+    }, [actionFilter, dateRange]);
 
     useEffect(() => {
         fetchActivity();
@@ -251,6 +258,18 @@ export default function Audit_History_Employee() {
                         background: "var(--bg-input)", border: "1px solid var(--accent-light)",
                         borderRadius: 9, color: "var(--text-primary)", fontSize: 13, outline: "none",
                     }}
+                />
+                <DatePicker.RangePicker
+                    value={dateRange ? [dayjs(dateRange[0]), dayjs(dateRange[1])] : null}
+                    onChange={(dates) => setDateRange(
+                        dates?.[0] && dates?.[1]
+                            ? [dates[0].format("YYYY-MM-DD"), dates[1].format("YYYY-MM-DD")]
+                            : null
+                    )}
+                    format="DD MMM YYYY"
+                    placeholder={["Start date", "End date"]}
+                    allowEmpty={[true, true]}
+                    style={{ minWidth: 280, height: 35, borderRadius: 9 }}
                 />
                 <Select
                     placeholder="Action"

@@ -47,6 +47,8 @@ interface AdminCredential {
     created_at: string;
 }
 
+const isTeamLeadRole = (role?: string) => ["tl", "team lead"].includes((role || "").trim().toLowerCase());
+
 function PasswordCell({ value }: { value?: string }) {
     const [visible, setVisible] = useState(false);
     if (!value) return <span style={{ color: "var(--text-muted)", fontSize: 12 }}>—</span>;
@@ -110,6 +112,8 @@ export default function Team_Access() {
     const [saving, setSaving] = useState(false);
     const [bulkModalOpen, setBulkModalOpen] = useState(false);
     const [form] = Form.useForm();
+    const watchedRole = Form.useWatch("role", form);
+    const isTeamLead = isTeamLeadRole(watchedRole);
 
     const [addDeptOpen, setAddDeptOpen] = useState(false);
     const [newDeptName, setNewDeptName] = useState("");
@@ -120,6 +124,13 @@ export default function Team_Access() {
 
     // ── Admin state ───────────────────────────────────────────────────────
     const [admins, setAdmins] = useState<AdminCredential[]>([]);
+    const reportingOptions = [
+        ...admins.map((admin) => ({ value: `admin_${admin.id}`, label: `👑 Admin: ${admin.name} (${admin.email})` })),
+        ...(!isTeamLead ? users.filter((member) => isTeamLeadRole(member.role)).map((member) => ({
+            value: `tl_${member.id}`,
+            label: `🧑‍💼 TL: ${member.name} (${member.email})`,
+        })) : []),
+    ];
     const [adminsLoading, setAdminsLoading] = useState(false);
     const [adminModalOpen, setAdminModalOpen] = useState(false);
     const [editingAdmin, setEditingAdmin] = useState<AdminCredential | null>(null);
@@ -171,7 +182,7 @@ export default function Team_Access() {
         setEditing(null);
         form.resetFields();
         const defaultAdmin = admins.length > 0 ? admins[0].id : undefined;
-        form.setFieldsValue({ is_active: true, belong_to_admin: defaultAdmin });
+        form.setFieldsValue({ is_active: true, reporting_to: defaultAdmin ? `admin_${defaultAdmin}` : undefined });
         setModalOpen(true);
     };
 
@@ -183,7 +194,9 @@ export default function Team_Access() {
             email: record.email,
             department: record.department || undefined,
             role: record.role,
-            belong_to_admin: record.belong_to_admin || (admins.length > 0 ? admins[0].id : undefined),
+            reporting_to: record.belong_to_tl
+                ? `tl_${record.belong_to_tl}`
+                : `admin_${record.belong_to_admin || admins[0]?.id}`,
             is_active: record.is_active,
             password: record.password || "",
         });
@@ -202,8 +215,10 @@ export default function Team_Access() {
         setSaving(true);
         const isEdit = !!editing;
 
-        const adminVal = values.belong_to_admin;
-        const belong_to_admin = adminVal && adminVal !== "ADMIN" ? Number(adminVal) : (admins[0]?.id || null);
+        const reportingTo = String(values.reporting_to || "");
+        const reportsToTl = reportingTo.startsWith("tl_") && !isTeamLeadRole(values.role);
+        const belong_to_tl = reportsToTl ? Number(reportingTo.slice(3)) : null;
+        const belong_to_admin = !reportsToTl ? Number(reportingTo.replace("admin_", "")) || null : null;
 
         const payload: Record<string, unknown> = {
             employee_id: values.employee_id,
@@ -212,7 +227,7 @@ export default function Team_Access() {
             department: values.department || "",
             role: values.role || "",
             belong_to_admin: belong_to_admin,
-            belong_to_tl: null,
+            belong_to_tl,
             is_active: values.is_active,
         };
         if (values.password) payload.password = values.password;
@@ -473,13 +488,15 @@ export default function Team_Access() {
             title: "Reporting To",
             key: "reporting_to",
             render: (_: any, record: EmployeeCredential) => {
-                const adminName = record.belong_to_admin_name || (admins.find((a) => a.id === record.belong_to_admin)?.name) || admins[0]?.name;
+                const tlName = record.belong_to_tl_name || users.find((member) => member.id === record.belong_to_tl)?.name;
+                const adminName = record.belong_to_admin_name || admins.find((admin) => admin.id === record.belong_to_admin)?.name;
+                const reporter = tlName ? `🧑‍💼 TL: ${tlName}` : `👑 Admin: ${adminName || "Admin"}`;
                 return (
                     <span style={{
                         fontSize: 11, fontWeight: 600, color: "var(--purple)", background: "var(--purple-bg)",
                         border: "1px solid rgba(139, 92, 246, 0.3)", padding: "2px 9px", borderRadius: 6, whiteSpace: "nowrap",
                     }}>
-                        👑 Admin: {adminName || "Admin"}
+                        {reporter}
                     </span>
                 );
             },
@@ -840,7 +857,14 @@ export default function Team_Access() {
 
                     <div className="db-form-row">
                         <Form.Item label="Role" name="role">
-                            <Input placeholder="e.g. TL, Developer, Designer" />
+                            <Input
+                                placeholder="e.g. TL, Developer, Designer"
+                                onChange={(event) => {
+                                    if (isTeamLeadRole(event.target.value) && String(form.getFieldValue("reporting_to") || "").startsWith("tl_")) {
+                                        form.setFieldValue("reporting_to", admins[0] ? `admin_${admins[0].id}` : undefined);
+                                    }
+                                }}
+                            />
                         </Form.Item>
                         <Form.Item
                             label="Password"
@@ -854,18 +878,15 @@ export default function Team_Access() {
                     <div className="db-form-row">
                         <Form.Item
                             label="Reporting To"
-                            name="belong_to_admin"
-                            tooltip="Select the Admin this team member reports to"
-                            rules={[{ required: true, message: "Please select an admin" }]}
+                            name="reporting_to"
+                            tooltip={isTeamLead ? "Team Leads report directly to an Admin. Other team members may report to an Admin or TL." : "Select the Admin or TL this team member reports to."}
+                            rules={[{ required: true, message: "Please select who this team member reports to" }]}
                         >
                             <Select
-                                placeholder="Select Reporting Admin"
+                                placeholder={isTeamLead ? "Select Reporting Admin" : "Select Reporting Admin or TL"}
                                 optionFilterProp="label"
                                 showSearch
-                                options={admins.map((a) => ({
-                                    value: a.id,
-                                    label: `👑 Admin: ${a.name} (${a.email})`,
-                                }))}
+                                options={reportingOptions}
                             />
                         </Form.Item>
 

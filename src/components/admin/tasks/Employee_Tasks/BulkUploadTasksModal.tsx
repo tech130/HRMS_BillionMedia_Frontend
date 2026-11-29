@@ -68,7 +68,7 @@ export interface SheetRow {
     task_details: string;
     department: string;
     assignee_name: string;
-    priority: "low" | "medium" | "high" | "urgent";
+    priority: "low" | "medium" | "high";
     allotted_hours: number;
     allotted_minutes: number;
     start_date: string;
@@ -85,7 +85,7 @@ interface ParsedTask {
     assignee_name: string;
     assigned_to_id: number | null;
     assigned_to_admin_id?: number | null;
-    priority: "low" | "medium" | "high" | "urgent";
+    priority: "low" | "medium" | "high";
     allotted_hours: number;
     allotted_minutes: number;
     allotted_time: number;
@@ -376,8 +376,8 @@ export default function BulkUploadTasksModal({
             const department = cleanCols[3] || departments[0]?.name || "";
             const assignee = cleanCols[4] || employees[0]?.name || "";
             const rawPriority = (cleanCols[5] || "medium").toLowerCase();
-            const priority: "low" | "medium" | "high" | "urgent" = ["low", "medium", "high", "urgent"].includes(rawPriority)
-                ? (rawPriority as any)
+            const priority: "low" | "medium" | "high" = ["low", "medium", "high"].includes(rawPriority)
+                ? rawPriority as "low" | "medium" | "high"
                 : "medium";
             const hours = Number(cleanCols[6] || 1);
             const mins = Number(cleanCols[7] || 0);
@@ -452,8 +452,8 @@ export default function BulkUploadTasksModal({
                 const dept = String(r["Department"] || r["Dept"] || r["department"] || Object.values(r)[3] || "").trim();
                 const assignee = String(r["Assign To"] || r["Assigned To"] || r["Employee"] || Object.values(r)[4] || "").trim();
                 const rawPri = String(r["Priority"] || Object.values(r)[5] || "medium").toLowerCase().trim();
-                const priority: "low" | "medium" | "high" | "urgent" = ["low", "medium", "high", "urgent"].includes(rawPri)
-                    ? (rawPri as any)
+                const priority: "low" | "medium" | "high" = ["low", "medium", "high"].includes(rawPri)
+                    ? rawPri as "low" | "medium" | "high"
                     : "medium";
                 const hrs = Number(r["Allotted Hours"] || r["Hours"] || 1);
                 const mins = Number(r["Allotted Minutes"] || r["Minutes"] || 0);
@@ -509,9 +509,9 @@ export default function BulkUploadTasksModal({
                     task_details: String(row["Task Details"] || row["Details"] || "").trim(),
                     department: String(row["Department"] || row["Dept"] || "").trim(),
                     assignee_name: String(row["Assign To"] || row["Assigned To"] || row["Employee"] || "").trim(),
-                    priority: (["low", "medium", "high", "urgent"].includes(String(row["Priority"] || "").toLowerCase())
+                    priority: (["low", "medium", "high"].includes(String(row["Priority"] || "").toLowerCase())
                         ? String(row["Priority"]).toLowerCase()
-                        : "medium") as any,
+                        : "medium") as "low" | "medium" | "high",
                     allotted_hours: Number(row["Allotted Hours"] || row["Hours"] || 1),
                     allotted_minutes: Number(row["Allotted Minutes"] || row["Minutes"] || 0),
                     start_date: row["Start Date"] ? dayjs(row["Start Date"]).format("YYYY-MM-DD") : today,
@@ -951,7 +951,6 @@ export default function BulkUploadTasksModal({
                                                 { value: "low", label: "Low" },
                                                 { value: "medium", label: "Medium" },
                                                 { value: "high", label: "High" },
-                                                { value: "urgent", label: "Urgent" },
                                             ]}
                                         />
                                     ),
@@ -1153,7 +1152,7 @@ export default function BulkUploadTasksModal({
                                 key: "priority",
                                 width: 90,
                                 render: (v: string) => (
-                                    <Tag color={v === "urgent" ? "red" : v === "high" ? "orange" : v === "medium" ? "blue" : "default"}>
+                                    <Tag color={v === "high" ? "orange" : v === "medium" ? "blue" : "default"}>
                                         {v.toUpperCase()}
                                     </Tag>
                                 ),

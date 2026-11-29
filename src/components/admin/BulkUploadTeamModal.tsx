@@ -897,7 +897,12 @@ export default function BulkUploadTeamModal({
                                         <Select
                                             size="small"
                                             value={v || "Employee"}
-                                            onChange={(val) => handleUpdateRow(r.key, "role", val)}
+                                            onChange={(val) => {
+                                                handleUpdateRow(r.key, "role", val);
+                                                if (["tl", "team lead"].includes(String(val).trim().toLowerCase()) && existingList.some((member) => member.name === r.reporting_to && ["tl", "team lead"].includes((member.role || "").trim().toLowerCase()))) {
+                                                    handleUpdateRow(r.key, "reporting_to", adminsList[0]?.name || "Admin");
+                                                }
+                                            }}
                                             style={{ width: "100%" }}
                                             options={[
                                                 { value: "Employee", label: "Employee" },
@@ -920,10 +925,12 @@ export default function BulkUploadTeamModal({
                                             value={v || (adminsList[0]?.name || "Admin")}
                                             onChange={(val) => handleUpdateRow(r.key, "reporting_to", val)}
                                             style={{ width: "100%" }}
-                                            options={adminsList.map((a) => ({
-                                                value: a.name,
-                                                label: `👑 Admin: ${a.name}`,
-                                            }))}
+                                            options={[
+                                                ...adminsList.map((a) => ({ value: a.name, label: `Admin: ${a.name}` })),
+                                                ...(["tl", "team lead"].includes((r.role || "").trim().toLowerCase())
+                                                    ? []
+                                                    : existingList.filter((member) => ["tl", "team lead"].includes((member.role || "").trim().toLowerCase())).map((member) => ({ value: member.name, label: `TL: ${member.name}` }))),
+                                            ]}
                                         />
                                     ),
                                 },
@@ -1101,11 +1108,14 @@ export default function BulkUploadTeamModal({
                                 dataIndex: "reporting_to",
                                 key: "reporting_to",
                                 width: 160,
-                                render: (v: string) => (
+                                render: (v: string) => {
+                                    const isTlReporter = existingList.some((member) => member.name === v && ["tl", "team lead"].includes((member.role || "").trim().toLowerCase()));
+                                    return (
                                     <Tag icon={<CrownOutlined />} color="purple" style={{ fontWeight: 600 }}>
-                                        {v && v.toLowerCase() !== "admin" ? `Admin: ${v}` : "Direct to Admin"}
+                                        {v && v.toLowerCase() !== "admin" ? `${isTlReporter ? "TL" : "Admin"}: ${v}` : "Direct to Admin"}
                                     </Tag>
-                                ),
+                                    );
+                                },
                             },
                             {
                                 title: "ACCOUNT",

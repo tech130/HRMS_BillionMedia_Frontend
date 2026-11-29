@@ -40,7 +40,6 @@ const PRIORITY_COLOR: Record<string, { color: string; bg: string }> = {
     low: { color: "var(--green)", bg: "var(--green-bg)" },
     medium: { color: "var(--blue)", bg: "var(--blue-bg)" },
     high: { color: "var(--amber)", bg: "var(--amber-bg)" },
-    urgent: { color: "var(--red)", bg: "var(--red-bg)" },
 };
 
 function PriorityTag({ priority }: { priority: string | null }) {
@@ -412,7 +411,6 @@ export default function Upcoming_Scheduled_Tasks_Admin() {
                         { value: "low", label: "Low" },
                         { value: "medium", label: "Medium" },
                         { value: "high", label: "High" },
-                        { value: "urgent", label: "Urgent" },
                     ]}
                 />
                 <Button

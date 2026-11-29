@@ -20,7 +20,7 @@ function authHeaders(): HeadersInit {
 }
 
 type TaskStatus =
-    | "not_started" | "in_progress" | "paused" | "submitted" | "under_review"
+    | "not_started" | "in_progress" | "paused" | "submitted"
     | "rework_needed" | "resubmitted" | "completed" | "on_hold" | "cancelled" | "archived";
 
 function StatCard({ label, value, changeLabel, changeType }: {
@@ -122,8 +122,8 @@ export default function Admin_Dashboard() {
     const [resuming, setResuming] = useState(false);
     const tickRef = useRef<number | null>(null);
 
-    const fetchAll = useCallback(async (retryCount = 0) => {
-        setLoading(true);
+    const fetchAll = useCallback(async (retryCount = 0, silent = false) => {
+        if (!silent) setLoading(true);
         try {
             const [reportRes, reviewRes, sessionRes] = await Promise.all([
                 fetch(`${BASE_URL}/api/tasks/reports/admin/`, { headers: { ...authHeaders() } }),
@@ -152,12 +152,24 @@ export default function Admin_Dashboard() {
         } catch (err) {
             console.warn("Dashboard fetch error:", err);
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     }, []);
 
     useEffect(() => {
         fetchAll();
+    }, [fetchAll]);
+
+    useEffect(() => {
+        const refresh = () => {
+            if (document.visibilityState === "visible") fetchAll(0, true);
+        };
+        const timer = window.setInterval(refresh, 15000);
+        window.addEventListener("focus", refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("focus", refresh);
+        };
     }, [fetchAll]);
 
     useEffect(() => {

@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button, message, Spin } from "antd";
 import { ArrowRightOutlined, PlayCircleOutlined, RocketOutlined, CoffeeOutlined, PauseCircleOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import WorkTimelineChart from "../common/WorkTimelineChart";
 import WeeklyTaskAllocationChart from "../common/WeeklyTaskAllocationChart";
+import { useAuth } from "../AuthContext";
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
 
@@ -20,7 +21,7 @@ function authHeaders(): HeadersInit {
 }
 
 type TaskStatus =
-    | "not_started" | "in_progress" | "paused" | "submitted" | "under_review"
+    | "not_started" | "in_progress" | "paused" | "submitted"
     | "rework_needed" | "resubmitted" | "completed" | "on_hold" | "cancelled" | "archived";
 
 function StatCard({ label, value, changeLabel, changeType }: {
@@ -80,6 +81,7 @@ interface ReportData {
 interface ActiveSession {
     task: number;
     task_name: string;
+    task_code?: string;
     session: { id: number; start_time: string };
 }
 
@@ -121,7 +123,10 @@ function formatBreakTime(remainingSecs: number): string {
 }
 
 export default function Employee_Dashboard() {
+    const navigate = useNavigate();
+    const { user } = useAuth();
     const [selectedMemberId, setSelectedMemberId] = useState<string | number>("");
+    const [allocationMemberId, setAllocationMemberId] = useState<string | number>(user?.is_tl ? "team" : "");
     const [data, setData] = useState<ReportData | null>(null);
     const [loading, setLoading] = useState(true);   // ← renamed from _loading
     const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
@@ -132,9 +137,14 @@ export default function Employee_Dashboard() {
     const [attendanceStatus, setAttendanceStatus] = useState<AttendanceStatus | null>(null);
     const [attendanceClock, setAttendanceClock] = useState(() => dayjs());
     const tickRef = useRef<number | null>(null);
+    const activeTaskCode = data?.tasks.find((task) => task.id === activeSession?.task)?.task_id;
 
-    const fetchAll = useCallback(() => {
-        setLoading(true);
+    useEffect(() => {
+        if (user?.is_tl) setAllocationMemberId("team");
+    }, [user?.is_tl]);
+
+    const fetchAll = useCallback((silent = false) => {
+        if (!silent) setLoading(true);
         Promise.all([
             fetch(`${BASE_URL}/api/tasks/reports/employee/`, { headers: { ...authHeaders() } }).then((r) => r.json()),
             fetch(`${BASE_URL}/api/tasks/my_active_session/`, { headers: { ...authHeaders() } }).then((r) => r.json()),
@@ -147,7 +157,7 @@ export default function Employee_Dashboard() {
             .catch((err) => {
                 console.error("Dashboard fetch failed:", err);
                 message.error("Failed to load your dashboard");
-            }).finally(() => setLoading(false));
+            }).finally(() => { if (!silent) setLoading(false); });
     }, []);
 
     const handleResumeBreak = async () => {
@@ -161,6 +171,7 @@ export default function Employee_Dashboard() {
             if (res.ok) {
                 message.success("Task resumed successfully");
                 fetchAll();
+                navigate(`/employee/normal_tasks?tab=list&task=${activePause.task}`);
             } else {
                 const err = await res.json().catch(() => ({}));
                 message.error(err.detail || "Failed to resume task");
@@ -174,6 +185,18 @@ export default function Employee_Dashboard() {
 
     useEffect(() => {
         fetchAll();
+    }, [fetchAll]);
+
+    useEffect(() => {
+        const refresh = () => {
+            if (document.visibilityState === "visible") fetchAll(true);
+        };
+        const timer = window.setInterval(refresh, 15000);
+        window.addEventListener("focus", refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("focus", refresh);
+        };
     }, [fetchAll]);
 
     // Keep the dashboard's check-in indicator in sync with today's attendance.
@@ -276,14 +299,19 @@ export default function Employee_Dashboard() {
                                 <div style={{ fontSize: 10, fontWeight: 700, color: "var(--blue)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
                                     Currently working on
                                 </div>
-                                <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)" }}>{activeSession.task_name}</div>
+                                <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-primary)" }}>
+                                    {activeSession.task_name}
+                                    <span style={{ marginLeft: 8, fontSize: 12, color: "var(--text-secondary)" }}>
+                                        {activeSession.task_code || activeTaskCode || `Task #${activeSession.task}`}
+                                    </span>
+                                </div>
                             </div>
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
                             <span style={{ fontSize: 20, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--blue)" }}>
                                 {formatElapsed(elapsed)}
                             </span>
-                            <Link to="/employee/all_tasks">
+                            <Link to={`/employee/normal_tasks?tab=list&task=${activeSession.task}`}>
                                 <Button style={{ fontSize: 12, fontWeight: 600, borderRadius: 8 }}>Go to task</Button>
                             </Link>
                         </div>
@@ -336,7 +364,7 @@ export default function Employee_Dashboard() {
                         <RocketOutlined style={{ fontSize: 16 }} />
                         <span style={{ fontSize: 13 }}>No task in progress right now.</span>
                         <Link
-                            to="/employee/active_tasks"
+                            to="/employee/normal_tasks"
                             style={{ fontSize: 12, fontWeight: 600, marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, color: "var(--accent)", textDecoration: "none" }}
                         >
                             View your tasks <ArrowRightOutlined />
@@ -374,8 +402,9 @@ export default function Employee_Dashboard() {
                 <div style={{ marginTop: 22 }}>
                     <WeeklyTaskAllocationChart
                         role="employee"
-                        selectedEmployeeIdProp={selectedMemberId}
-                        onEmployeeChange={setSelectedMemberId}
+                        isTeamLead={Boolean(user?.is_tl)}
+                        selectedEmployeeIdProp={allocationMemberId}
+                        onEmployeeChange={setAllocationMemberId}
                     />
                 </div>
 

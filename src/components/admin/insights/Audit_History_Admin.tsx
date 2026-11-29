@@ -3,7 +3,7 @@
 // ActivityLog feed (capped at 500 rows server-side), most recent first.
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { Table, Button, Input, Select, message } from "antd";
+import { Table, Button, Input, Select, DatePicker, message } from "antd";
 import { SearchOutlined, ReloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
@@ -35,6 +35,8 @@ interface ActivityRow {
     details: Record<string, any>;
     created_at: string;
 }
+
+interface EmployeeOption { id: number; name: string; department?: string }
 
 const ACTION_OPTIONS = [
     "created", "assigned", "started", "paused", "resumed", "submitted",
@@ -103,19 +105,32 @@ export default function Audit_History_Admin() {
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
     const [actionFilter, setActionFilter] = useState<string | undefined>(undefined);
-    const [taskIdFilter, setTaskIdFilter] = useState("");
+    const [employeeFilter, setEmployeeFilter] = useState<number | undefined>(undefined);
+    const [dateRange, setDateRange] = useState<[string, string] | null>(null);
+    const [employees, setEmployees] = useState<EmployeeOption[]>([]);
 
     const fetchActivity = useCallback(() => {
         setLoading(true);
         const params = new URLSearchParams();
         if (actionFilter) params.set("action", actionFilter);
-        if (taskIdFilter.trim()) params.set("task_id", taskIdFilter.trim());
+        if (employeeFilter) params.set("employee", String(employeeFilter));
+        if (dateRange) {
+            params.set("start_date", dateRange[0]);
+            params.set("end_date", dateRange[1]);
+        }
         fetch(`${BASE_URL}/api/tasks/activity/?${params.toString()}`, { headers: { ...authHeaders() } })
             .then((r) => r.json())
             .then((d) => setRows(Array.isArray(d) ? d : d.results || []))
             .catch(() => message.error("Failed to load activity log"))
             .finally(() => setLoading(false));
-    }, [actionFilter, taskIdFilter]);
+    }, [actionFilter, employeeFilter, dateRange]);
+
+    useEffect(() => {
+        fetch(`${BASE_URL}/api/tasks/get_all_employees/`, { headers: { ...authHeaders() } })
+            .then((response) => response.ok ? response.json() : [])
+            .then((data) => setEmployees(Array.isArray(data) ? data : []))
+            .catch(() => message.error("Failed to load employee filter options"));
+    }, []);
 
     useEffect(() => {
         fetchActivity();
@@ -255,20 +270,31 @@ export default function Audit_History_Admin() {
                     allowClear
                     style={{
                         flex: 1, minWidth: 220, maxWidth: 320, height: 35, padding: "0 14px",
-                        background: "var(--bg-input)", border: "1px solid var(--accent-light)",
+                        background: "#fff", border: "1px solid var(--accent-light)",
                         borderRadius: 9, color: "var(--text-primary)", fontSize: 13, outline: "none",
                     }}
                 />
-                <Input
-                    placeholder="Filter by Task ID…"
-                    value={taskIdFilter}
-                    onChange={(e) => setTaskIdFilter(e.target.value)}
+                <Select
+                    placeholder="Employee"
                     allowClear
-                    style={{
-                        width: 160, height: 35, padding: "0 14px",
-                        background: "var(--bg-input)", border: "1px solid var(--accent-light)",
-                        borderRadius: 9, color: "var(--text-primary)", fontSize: 13, outline: "none",
-                    }}
+                    showSearch
+                    optionFilterProp="label"
+                    value={employeeFilter}
+                    onChange={setEmployeeFilter}
+                    style={{ width: 190 }}
+                    options={employees.map((employee) => ({ value: employee.id, label: employee.name }))}
+                />
+                <DatePicker.RangePicker
+                    value={dateRange ? [dayjs(dateRange[0]), dayjs(dateRange[1])] : null}
+                    onChange={(dates) => setDateRange(
+                        dates?.[0] && dates?.[1]
+                            ? [dates[0].format("YYYY-MM-DD"), dates[1].format("YYYY-MM-DD")]
+                            : null
+                    )}
+                    format="DD MMM YYYY"
+                    placeholder={["Start date", "End date"]}
+                    allowEmpty={[true, true]}
+                    style={{ minWidth: 280, height: 35, borderRadius: 9 }}
                 />
                 <Select
                     placeholder="Action"

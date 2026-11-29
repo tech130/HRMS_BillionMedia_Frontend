@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import JiraProjectView from "../../admin/JiraProjectView";
 import { useAuth } from "../../AuthContext";
 import { Spin } from "antd";
@@ -9,9 +10,18 @@ interface EmployeeJiraTasksProps {
 }
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
+const TASK_TABS = ["trello", "list", "submitted", "review", "completed", "board", "summary", "timeline", "calendar", "backlog"] as const;
+type TaskTab = typeof TASK_TABS[number];
 
 export default function EmployeeJiraTasks({ mode, pageTitle }: EmployeeJiraTasksProps) {
     const { user } = useAuth();
+    const [searchParams] = useSearchParams();
+    const requestedTab = searchParams.get("tab");
+    const requestedTaskId = Number(searchParams.get("task"));
+    const initialTaskId = Number.isInteger(requestedTaskId) && requestedTaskId > 0 ? requestedTaskId : null;
+    const initialTab: TaskTab = TASK_TABS.includes(requestedTab as TaskTab)
+        ? requestedTab as TaskTab
+        : mode === "normal" ? "trello" : "list";
     const [departmentName, setDepartmentName] = useState<string>("");
     const [loading, setLoading] = useState(true);
 
@@ -60,11 +70,14 @@ export default function EmployeeJiraTasks({ mode, pageTitle }: EmployeeJiraTasks
 
     return (
         <JiraProjectView
+            key={mode}
             project={{ project_name: "", department: departmentName }}
             department={{ name: departmentName }}
             mode={mode}
             userRole="employee"
-            initialTab={mode === "recurring" ? "list" : "trello"}
+            initialTab={initialTab}
+            resetTabOnMount
+            initialTaskId={initialTaskId}
             customTitle={pageTitle || (mode === "recurring" ? "Recurring Tasks" : "Normal Tasks")}
         />
     );

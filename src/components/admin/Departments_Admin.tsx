@@ -11,7 +11,7 @@ import {
     CheckCircleOutlined,
     PlusOutlined,
 } from "@ant-design/icons";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import JiraProjectView from "./JiraProjectView";
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
@@ -137,6 +137,7 @@ interface DepartmentData {
 interface ProjectData {
     project_name: string;
     department: string;
+    created_by_admin?: number | null;
     total_tasks: number;
     open_tasks: number;
     completed_tasks: number;
@@ -148,6 +149,7 @@ interface ProjectData {
 
 export default function Departments_Admin() {
     const navigate = useNavigate();
+    const location = useLocation();
     const [departments, setDepartments] = useState<DepartmentData[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState("");
@@ -206,8 +208,8 @@ export default function Departments_Admin() {
     };
 
     // Fetch Departments Overview
-    const fetchDepartments = async () => {
-        setLoading(true);
+    const fetchDepartments = async (silent = false) => {
+        if (!silent) setLoading(true);
         try {
             const res = await fetch(`${BASE_URL}/api/tasks/departments/overview/`, {
                 headers: authHeaders(),
@@ -215,6 +217,9 @@ export default function Departments_Admin() {
             if (res.ok) {
                 const data = await res.json();
                 setDepartments(data);
+                setSelectedDept((current) => current
+                    ? data.find((department: DepartmentData) => department.name === current.name) || current
+                    : current);
             } else {
                 const fallbackRes = await fetch(`${BASE_URL}/api/tasks/get_all_departments/`, {
                     headers: authHeaders(),
@@ -242,13 +247,49 @@ export default function Departments_Admin() {
         } catch (err) {
             console.error("Failed to fetch departments overview:", err);
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     };
 
     useEffect(() => {
         fetchDepartments();
     }, []);
+
+    useEffect(() => {
+        const refresh = () => {
+            if (document.visibilityState === "visible") fetchDepartments(true);
+        };
+        const timer = window.setInterval(refresh, 10000);
+        window.addEventListener("focus", refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("focus", refresh);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!selectedDept || !selectedMode || selectedProject) return;
+        let cancelled = false;
+        const refreshProjects = async () => {
+            if (document.visibilityState !== "visible") return;
+            try {
+                const response = await fetch(
+                    `${BASE_URL}/api/tasks/departments/projects/?department=${encodeURIComponent(selectedDept.name)}&mode=${selectedMode}`,
+                    { headers: authHeaders() }
+                );
+                if (response.ok && !cancelled) setProjects(await response.json());
+            } catch {
+                // Keep the last project list visible during brief network interruptions.
+            }
+        };
+        const timer = window.setInterval(refreshProjects, 10000);
+        window.addEventListener("focus", refreshProjects);
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+            window.removeEventListener("focus", refreshProjects);
+        };
+    }, [selectedDept?.name, selectedMode, selectedProject]);
 
     // When a department is selected, open the Mode Selection (Two Separate Boxes)
     const handleSelectDepartment = (dept: DepartmentData) => {
@@ -307,14 +348,25 @@ export default function Departments_Admin() {
     const totalMembersCount = departments.reduce((acc, d) => acc + (d.members_count || 0), 0);
     const totalTasksCount = departments.reduce((acc, d) => acc + (d.total_tasks || 0), 0);
 
+    const taskTabs = ["trello", "list", "submitted", "review", "completed", "board", "summary", "timeline", "calendar", "backlog"] as const;
+    const defaultTaskTab = selectedMode === "normal" ? "trello" : "list";
+    const tabContext = JSON.stringify(["mine", selectedMode || "all", selectedDept?.name || "", selectedProject?.project_name || "general"]);
+    const requestedTab = new URLSearchParams(location.search).get("tab");
+    const requestedTabContext = new URLSearchParams(location.search).get("tab_context");
+    const initialTaskTab = requestedTabContext === tabContext && taskTabs.includes(requestedTab as typeof taskTabs[number])
+        ? requestedTab as typeof taskTabs[number]
+        : defaultTaskTab;
+
     // If a project or mode is selected, render the Jira Project Workspace (Screenshot Clone)
     if (selectedDept && selectedMode) {
         return (
             <JiraProjectView
+                key={`${selectedDept.name}-${selectedMode}-${selectedProject?.project_name || "general"}`}
                 project={selectedProject || { project_name: "", department: selectedDept.name }}
                 department={selectedDept}
                 mode={selectedMode}
-                initialTab={selectedMode === "normal" ? "trello" : "list"}
+                initialTab={initialTaskTab}
+                resetTabOnMount
                 onBack={() => {
                     setSelectedMode(null);
                     setSelectedProject(null);
@@ -417,7 +469,7 @@ export default function Departments_Admin() {
                                 Back
                             </Button>
                         )}
-                        <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: "#6b7280", letterSpacing: "-0.02em" }}>
+                        <h1 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: "var(--text-primary, #0f172a)" }}>
                             {selectedDept
                                 ? selectedMode
                                     ? `${selectedDept.name} - ${selectedMode === "normal" ? "Normal Projects" : "Recurring Projects"}`

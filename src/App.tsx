@@ -5,7 +5,6 @@ import { AuthProvider, useAuth } from "./components/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./components/Login";
 import Sidebar from "./components/Sidebar";
-import Review_Tasks from "./components/admin/tasks/Employee_Tasks/Review_Tasks";
 import Approved_Request_Admin from "./components/admin/requests/Approved_Request_Admin";
 import Rejected_Request_Admin from "./components/admin/requests/Rejected_Request_Admin";
 import Reports_Admin from "./components/admin/insights/Reports_Admin";
@@ -15,23 +14,13 @@ import Rejected_Request_Employee from "./components/employee/requests/Rejected_R
 import Reports_Employee from "./components/employee/insights/Reports_Employee";
 import Audit_History_Employee from "./components/employee/insights/Audit_History_Employee";
 import Pending_Time_Correction_Request from "./components/admin/requests/Pending_Time_Correction_Request";
-import All_Task_Admin from "./components/admin/tasks/Employee_Tasks/All_Task_Admin";
-import Completed_Task_Admin from "./components/admin/tasks/Employee_Tasks/Completed_Task_Admin";
-import Cancel_Task_Admin from "./components/admin/tasks/Employee_Tasks/Cancel_Task_Admin";
 import Admin_Dashboard from "./components/admin/Admin_Dashboard";
 import Departments_Admin from "./components/admin/Departments_Admin";
+import AdminTaskWorkspace from "./components/admin/AdminTaskWorkspace";
 import Employee_Dashboard from "./components/employee/Employee_Dashboard";
 import Team_Access from "./components/admin/Team_Access";
-import Rework_Tasks from "./components/admin/tasks/Employee_Tasks/Rework_Tasks";
-import Open_Tasks from "./components/admin/tasks/Employee_Tasks/Open_Tasks";
-import Overdue_Tasks from "./components/admin/tasks/Employee_Tasks/Overdue_Tasks";
-import Completed_Tasks_Employee from "./components/employee/tasks/Completed_Tasks_Employee";
-import Submitted_Tasks_Employee from "./components/employee/tasks/Submitted_Tasks_Employee";
-import All_Task_Employee from "./components/employee/tasks/All_Task_Employee";
 import EmployeeJiraTasks from "./components/employee/tasks/EmployeeJiraTasks";
-import My_Task_Admin from "./components/admin/tasks/My_Tasks/My_Task_Admin";
-import My_Submitted_Task_Admin from "./components/admin/tasks/My_Tasks/My_Submitted_Task_Admin";
-import My_Completed_Task_Admin from "./components/admin/tasks/My_Tasks/My_Completed_Task_Admin";
+import Team_Tasks_TL from "./components/employee/tasks/Team_Tasks_TL";
 import Upcoming_Scheduled_Tasks_Admin from "./components/admin/tasks/Employee_Tasks/Upcoming_Scheduled_Tasks_Admin";
 import My_Upcoming_Task_Admin from "./components/admin/tasks/My_Tasks/My_Upcoming_Task_Admin";
 import Employee_Upcoming_Tasks from "./components/employee/tasks/Employee_Upcoming_Tasks";
@@ -99,6 +88,13 @@ function RootRedirect() {
   return <Navigate to={user.role === "admin" ? "/admin/dashboard" : "/employee/dashboard"} replace />;
 }
 
+function LegacyAdminTaskRedirect({ tab }: { tab: string }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set("tab", tab);
+  return <Navigate to={`/admin/task_workspace?${params.toString()}`} replace />;
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -112,19 +108,21 @@ function App() {
             <Route element={<DashboardLayout role="admin" />}>
               <Route path="/admin/dashboard" element={<Admin_Dashboard />} />
               <Route path="/admin/departments" element={<Departments_Admin />} />
+              <Route path="/admin/task_workspace" element={<AdminTaskWorkspace />} />
               <Route path="/admin/attendance" element={<Attendance_Admin />} />
               <Route path="/admin/requests" element={<AdminRequests />} />
-              <Route path="/admin/my_tasks" element={<My_Task_Admin />} />
               <Route path="/admin/my_upcoming_tasks" element={<My_Upcoming_Task_Admin />} /> {/* <-- ADD THIS */}
-              <Route path="/admin/my_submitted_tasks" element={<My_Submitted_Task_Admin />} />
-              <Route path="/admin/my_completed_tasks" element={<My_Completed_Task_Admin />} />
-              <Route path="/admin/all_tasks" element={<All_Task_Admin />} />
-              <Route path="admin/open_tasks" element={<Open_Tasks />} />
-              <Route path="admin/overdue_tasks" element={<Overdue_Tasks />} />
-              <Route path="/admin/rework_tasks" element={<Rework_Tasks />} />
-              <Route path="/admin/review_tasks" element={<Review_Tasks />} />
-              <Route path="/admin/completed_tasks" element={<Completed_Task_Admin />} />
-              <Route path="/admin/cancel_tasks" element={<Cancel_Task_Admin />} />
+              <Route path="/admin/my_tasks" element={<LegacyAdminTaskRedirect tab="list" />} />
+              <Route path="/admin/my_submitted_tasks" element={<LegacyAdminTaskRedirect tab="review" />} />
+              <Route path="/admin/my_completed_tasks" element={<LegacyAdminTaskRedirect tab="completed" />} />
+              {/* Legacy task links now open the matching tab in the unified workspace. */}
+              <Route path="/admin/all_tasks" element={<LegacyAdminTaskRedirect tab="list" />} />
+              <Route path="/admin/open_tasks" element={<LegacyAdminTaskRedirect tab="list" />} />
+              <Route path="/admin/overdue_tasks" element={<LegacyAdminTaskRedirect tab="list" />} />
+              <Route path="/admin/rework_tasks" element={<LegacyAdminTaskRedirect tab="list" />} />
+              <Route path="/admin/review_tasks" element={<LegacyAdminTaskRedirect tab="review" />} />
+              <Route path="/admin/completed_tasks" element={<LegacyAdminTaskRedirect tab="completed" />} />
+              <Route path="/admin/cancel_tasks" element={<LegacyAdminTaskRedirect tab="list" />} />
 
               <Route path="/admin/approved_requests" element={<Approved_Request_Admin />} />
               <Route path="/admin/rejected_requests" element={<Rejected_Request_Admin />} />
@@ -144,12 +142,14 @@ function App() {
               <Route path="/employee/dashboard" element={<Employee_Dashboard />} />
               <Route path="/employee/normal_tasks" element={<EmployeeJiraTasks mode="normal" pageTitle="Normal Tasks" />} />
               <Route path="/employee/recurring_tasks" element={<EmployeeJiraTasks mode="recurring" pageTitle="Recurring Tasks" />} />
+              <Route path="/employee/team_tasks" element={<Team_Tasks_TL />} />
               <Route path="/employee/attendance" element={<Attendance_Employee />} />
               <Route path="/employee/requests" element={<EmployeeRequests />} />
-              <Route path="/employee/all_tasks" element={<All_Task_Employee />} />
+              {/* Keep old links working, but send employees to the current task workspace. */}
+              <Route path="/employee/all_tasks" element={<Navigate to="/employee/normal_tasks?tab=list" replace />} />
+              <Route path="/employee/submitted_tasks" element={<Navigate to="/employee/normal_tasks?tab=submitted" replace />} />
+              <Route path="/employee/completed_tasks" element={<Navigate to="/employee/normal_tasks?tab=completed" replace />} />
               <Route path="/employee/my_upcoming_tasks" element={<Employee_Upcoming_Tasks />} /> {/* <-- ADD THIS */}
-              <Route path="/employee/submitted_tasks" element={<Submitted_Tasks_Employee />} />
-              <Route path="/employee/completed_tasks" element={<Completed_Tasks_Employee />} />
               <Route path="/employee/approved_requests" element={<Approved_Request_Employee />} />
               <Route path="/employee/rejected_requests" element={<Rejected_Request_Employee />} />
               <Route path="/employee/reports" element={<Reports_Employee />} />

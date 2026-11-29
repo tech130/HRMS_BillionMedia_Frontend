@@ -2,7 +2,7 @@
 // Holds the logged-in user's role/token and exposes login()/logout().
 // Wrap your <App /> (inside <BrowserRouter>) with <AuthProvider> once.
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 const BASE_URL = import.meta.env.VITE_BASE_URL;
 
@@ -13,6 +13,7 @@ interface AuthUser {
   email: string;
   role: UserRole;
   token: string;
+  is_tl?: boolean;
 }
 
 interface AuthContextValue {
@@ -40,6 +41,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => readStoredUser());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.token) return;
+    fetch(`${BASE_URL}/api/auth/me/`, { headers: { Authorization: `Token ${user.token}` } })
+      .then((response) => response.ok ? response.json() : null)
+      .then((profile) => {
+        if (!profile) return;
+        const refreshedUser = { ...user, is_tl: Boolean(profile.is_tl) };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(refreshedUser));
+        setUser(refreshedUser);
+      })
+      .catch(() => { /* Keep the locally stored session if profile refresh is unavailable. */ });
+  }, [user?.token]);
 
   async function login(email: string, password: string): Promise<AuthUser> {
     setLoading(true);
@@ -71,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email: me?.email ?? email,
         role: data.role,
         token: data.token,
+        is_tl: Boolean(me?.is_tl),
       };
 
       localStorage.setItem(STORAGE_KEY, JSON.stringify(authUser));

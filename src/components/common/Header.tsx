@@ -28,6 +28,7 @@ import {
     MenuOutlined,
 } from "@ant-design/icons";
 import NotificationBell from "./NotificationBell";
+import { useAuth } from "../AuthContext";
 
 interface HeaderProps {
     role: "admin" | "employee";
@@ -176,6 +177,11 @@ const ROUTE_CONFIGS: Record<string, HeaderConfig> = {
         subtitle: "View and execute automated daily/weekly recurring routines",
         icon: <SyncOutlined />,
     },
+    "/employee/team_tasks": {
+        title: "Team Tasks",
+        subtitle: "Review tasks assigned to your direct reports",
+        icon: <UsergroupAddOutlined />,
+    },
     "/employee/attendance": {
         title: "Attendance & Punch Management",
         subtitle: "Track daily check-in/out, production hours, and regularization",
@@ -240,6 +246,7 @@ const FALLBACK_CONFIG: HeaderConfig = {
 };
 
 export default function Header({ role, userName, sidebarCollapsed = false, onToggleSidebar }: HeaderProps) {
+    const { user } = useAuth();
     const location = useLocation();
     const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -269,7 +276,7 @@ export default function Header({ role, userName, sidebarCollapsed = false, onTog
         ? "Overview of metrics, activities, and daily progress"
         : config.subtitle;
 
-    const roleBadgeText = role === "admin" ? "Admin" : "Employee";
+    const roleBadgeText = role === "admin" ? "Admin" : user?.is_tl ? "Team Lead" : "Employee";
     const roleBadgeColor =
         role === "admin"
             ? { bg: "#fef3c7", text: "#92400e", border: "#fde68a" }

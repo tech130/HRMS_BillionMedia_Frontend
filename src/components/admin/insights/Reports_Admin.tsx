@@ -67,11 +67,11 @@ interface ReportData {
 }
 
 const STATUS_OPTIONS = [
-    "not_started", "in_progress", "paused", "submitted", "under_review",
+    "not_started", "in_progress", "paused", "submitted",
     "rework_needed", "resubmitted", "completed", "on_hold", "cancelled", "archived",
 ].map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) }));
 
-const PRIORITY_OPTIONS = ["low", "medium", "high", "urgent"].map((v) => ({
+const PRIORITY_OPTIONS = ["low", "medium", "high"].map((v) => ({
     value: v, label: v[0].toUpperCase() + v.slice(1),
 }));
 
@@ -81,7 +81,6 @@ const STATUS_META: Record<string, { label: string; color: string; bg: string }> 
     in_progress: { label: "In Progress", color: "var(--blue)", bg: "var(--blue-bg)" },
     paused: { label: "Paused", color: "var(--amber)", bg: "var(--amber-bg)" },
     submitted: { label: "Submitted", color: "var(--purple)", bg: "var(--purple-bg)" },
-    under_review: { label: "Under Review", color: "var(--purple)", bg: "var(--purple-bg)" },
     rework_needed: { label: "Rework Needed", color: "var(--red)", bg: "var(--red-bg)" },
     resubmitted: { label: "Resubmitted", color: "var(--amber)", bg: "var(--amber-bg)" },
     completed: { label: "Completed", color: "var(--green)", bg: "var(--green-bg)" },
@@ -94,7 +93,6 @@ const PRIORITY_COLOR: Record<string, { color: string; bg: string }> = {
     low: { color: "var(--green)", bg: "var(--green-bg)" },
     medium: { color: "var(--blue)", bg: "var(--blue-bg)" },
     high: { color: "var(--amber)", bg: "var(--amber-bg)" },
-    urgent: { color: "var(--red)", bg: "var(--red-bg)" },
 };
 
 const QUALITY_META: Record<string, { label: string; color: string; bg: string }> = {

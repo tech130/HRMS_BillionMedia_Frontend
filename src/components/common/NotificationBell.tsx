@@ -1,6 +1,6 @@
 // NotificationBell.tsx
 // Header Notification Bell with Unread Badge & Interactive Popover Dropdown
-// Polls unread count every 20 seconds and navigates to target task/request on click.
+// Refreshes unread notifications every five seconds and opens their task/request on click.
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { Badge, Popover, Button, Spin, Empty } from "antd";
@@ -41,6 +41,8 @@ interface NotificationItem {
     message: string;
     event_type: string;
     action_url: string;
+    task_id?: string | null;
+    sub_task_id?: string | null;
     is_read: boolean;
     created_at: string;
 }
@@ -268,14 +270,24 @@ export default function NotificationBell() {
             .finally(() => setLoading(false));
     }, []);
 
-    // Set up polling interval (every 20 seconds)
+    // Keep the bell and open list fresh without requiring a page refresh.
     useEffect(() => {
         fetchUnreadCount();
-        timerRef.current = setInterval(fetchUnreadCount, 20000);
+        const refreshNotifications = () => {
+            fetchUnreadCount();
+            if (open && document.visibilityState === "visible") fetchNotifications();
+        };
+        const handleFocus = () => {
+            fetchUnreadCount();
+            if (open) fetchNotifications();
+        };
+        timerRef.current = setInterval(refreshNotifications, 5000);
+        window.addEventListener("focus", handleFocus);
         return () => {
             if (timerRef.current) clearInterval(timerRef.current);
+            window.removeEventListener("focus", handleFocus);
         };
-    }, [fetchUnreadCount]);
+    }, [fetchUnreadCount, fetchNotifications, open]);
 
     // When popover opens, fetch notifications
     const handleOpenChange = (newOpen: boolean) => {
@@ -303,7 +315,7 @@ export default function NotificationBell() {
         setOpen(false);
 
         if (item.action_url) {
-            navigate(item.action_url);
+            navigate(item.action_url, { state: { notificationId: item.id, openedAt: Date.now() } });
         }
     };
 
@@ -314,7 +326,7 @@ export default function NotificationBell() {
             headers: { ...authHeaders(), "Content-Type": "application/json" },
         })
             .then(() => {
-                setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+                setNotifications([]);
                 setUnreadCount(0);
             })
             .catch(() => {});
@@ -354,14 +366,14 @@ export default function NotificationBell() {
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {unreadCount > 0 && (
+                    {notifications.length > 0 && (
                         <Button
                             type="link"
                             size="small"
                             onClick={handleMarkAllRead}
                             style={{ fontSize: 11.5, padding: 0, height: "auto" }}
                         >
-                            Mark all read
+                            {unreadCount > 0 ? "Mark all read" : "Clear all"}
                         </Button>
                     )}
                     <Button
@@ -431,6 +443,21 @@ export default function NotificationBell() {
                                         {dayjs(item.created_at).fromNow()}
                                     </span>
                                 </div>
+                                {(item.task_id || item.sub_task_id) && (
+                                    <div style={{ marginTop: 3 }}>
+                                        <span style={{
+                                            display: "inline-block",
+                                            padding: "1px 6px",
+                                            borderRadius: 5,
+                                            background: "#eff6ff",
+                                            color: "#2563eb",
+                                            fontSize: 10.5,
+                                            fontWeight: 700,
+                                        }}>
+                                            {item.task_id || item.sub_task_id}
+                                        </span>
+                                    </div>
+                                )}
                                 <div
                                     style={{
                                         fontSize: 11.5,

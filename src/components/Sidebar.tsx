@@ -14,7 +14,6 @@ import {
     Mail,
     Inbox,
     // Send,
-    RefreshCw,
     Menu,
     Award,
     type LucideIcon,
@@ -27,6 +26,7 @@ interface NavItem {
     label: string;
     icon: LucideIcon;
     to: string;
+    isTlOnly?: boolean;
 }
 
 interface NavGroup {
@@ -94,8 +94,8 @@ const EMPLOYEE_NAV: NavGroup[] = [
     {
         section: "TASKS",
         items: [
-            { label: "Normal Tasks", icon: ClipboardList, to: "/employee/normal_tasks" },
-            { label: "Recurring Tasks", icon: RefreshCw, to: "/employee/recurring_tasks" },
+            { label: "Tasks", icon: ClipboardList, to: "/employee/normal_tasks" },
+            { label: "Team Tasks", icon: UsersRound, to: "/employee/team_tasks", isTlOnly: true },
         ],
     },
     {
@@ -130,7 +130,7 @@ interface SidebarProps {
 export default function Sidebar({ role, userName, onToggle }: SidebarProps) {
     const location = useLocation();
     const navigate = useNavigate();
-    const { logout } = useAuth();
+    const { logout, user } = useAuth();
     const nav = role === "admin" ? ADMIN_NAV : EMPLOYEE_NAV;
 
     function handleLogout() {
@@ -141,37 +141,39 @@ export default function Sidebar({ role, userName, onToggle }: SidebarProps) {
     return (
         <aside className="db-sidebar">
             {/* Brand Header */}
-            <div className="db-logo" style={{ padding: "16px 16px 14px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <div>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: "var(--sb-text-bright)", letterSpacing: "0.03em" }}>
-                        HRMS
+            <div className="db-logo" style={{ padding: "10px 16px", display: "flex", alignItems: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minWidth: 0, flex: 1 }}>
+                    <div>
+                        <div style={{ fontSize: 13, fontWeight: 800, color: "#D14E9A", letterSpacing: "0.13em", lineHeight: 1.2 }}>
+                            HRMS
+                        </div>
+                        <div style={{ fontSize: 10, color: "var(--sb-text-dim)", marginTop: 2 }}>
+                            Workspace
+                        </div>
                     </div>
-                    <div style={{ fontSize: 11, color: "var(--sb-text-dim)", marginTop: 2 }}>
-                        Workspace
-                    </div>
+                    {onToggle && (
+                        <button
+                            type="button"
+                            onClick={onToggle}
+                            title="Collapse sidebar"
+                            aria-label="Collapse sidebar"
+                            style={{
+                                background: "transparent",
+                                border: "1px solid var(--sb-border, #f3e8ee)",
+                                borderRadius: 6,
+                                padding: "5px",
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                color: "var(--sb-text, #4B5563)",
+                                transition: "all 0.15s ease",
+                            }}
+                        >
+                            <Menu size={18} />
+                        </button>
+                    )}
                 </div>
-                {onToggle && (
-                    <button
-                        type="button"
-                        onClick={onToggle}
-                        title="Collapse sidebar"
-                        aria-label="Collapse sidebar"
-                        style={{
-                            background: "transparent",
-                            border: "1px solid var(--sb-border, #f3e8ee)",
-                            borderRadius: 6,
-                            padding: "5px",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            color: "var(--sb-text, #4B5563)",
-                            transition: "all 0.15s ease",
-                        }}
-                    >
-                        <Menu size={18} />
-                    </button>
-                )}
             </div>
 
             {/* Nav */}
@@ -180,9 +182,10 @@ export default function Sidebar({ role, userName, onToggle }: SidebarProps) {
                     <div key={gi}>
                         {group.section && <div className="db-nav-section">{group.section}</div>}
 
-                        {group.items.map((item) => {
+                        {group.items.filter((item) => !item.isTlOnly || user?.is_tl).map((item) => {
                             const active =
-                                location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+                                location.pathname === item.to || location.pathname.startsWith(item.to + "/") ||
+                                (role === "employee" && item.to === "/employee/normal_tasks" && location.pathname === "/employee/recurring_tasks");
                             const Icon = item.icon;
 
                             return (
@@ -210,7 +213,7 @@ export default function Sidebar({ role, userName, onToggle }: SidebarProps) {
                     <div>
                         <div className="db-sidebar-uname">{userName}</div>
                         <div className="db-sidebar-urole">
-                            {role === "admin" ? "ADMINISTRATOR" : "EMPLOYEE"}
+                            {role === "admin" ? "ADMINISTRATOR" : user?.is_tl ? "TEAM LEAD" : "EMPLOYEE"}
                         </div>
                     </div>
                 </div>
