@@ -364,24 +364,31 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     };
 
     const deleteTask = (task: JiraTask) => {
+        const deletesRecurringSeries = !!task.recurring_source;
         Modal.confirm({
-            title: "Delete task?",
+            title: deletesRecurringSeries ? "Delete recurring task and all occurrences?" : "Delete task?",
             content: `“${task.task_name}” will be permanently deleted, including its task history.`,
             okText: "Delete",
             okButtonProps: { danger: true },
             cancelText: "Cancel",
             onOk: async () => {
-                const response = await fetch(`${BASE_URL}/api/tasks/${task.id}/delete/`, {
-                    method: "DELETE",
-                    headers: authHeaders(),
-                });
-                if (!response.ok) {
-                    const error = await response.json().catch(() => ({}));
-                    message.error(error.detail || "Could not delete task");
-                    return;
+                try {
+                    const response = await fetch(`${BASE_URL}/api/tasks/${task.id}/delete/`, {
+                        method: "DELETE",
+                        headers: authHeaders(),
+                    });
+                    if (!response.ok) {
+                        const error = await response.json().catch(() => ({}));
+                        message.error(error.detail || "Could not delete task");
+                        return;
+                    }
+                    setTasks((current) => current.filter((item) => deletesRecurringSeries
+                        ? item.recurring_source !== task.recurring_source
+                        : item.id !== task.id));
+                    message.success(deletesRecurringSeries ? "Recurring task and schedule deleted" : "Task deleted");
+                } catch {
+                    message.error("Could not delete task. Check your connection and try again.");
                 }
-                setTasks((current) => current.filter((item) => item.id !== task.id));
-                message.success("Task deleted");
             },
         });
     };
@@ -389,6 +396,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     const [attachmentCategory, setAttachmentCategory] = useState<"All" | "Images" | "Documents">("All");
 
     const [tasks, setTasks] = useState<JiraTask[]>([]);
+    const taskFetchSequence = useRef(0);
     const [activeTimerTaskId, setActiveTimerTaskId] = useState<number | null>(null);
     const [employees, setEmployees] = useState<EmployeeOption[]>([]);
     const [loading, setLoading] = useState(true);
@@ -413,6 +421,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     }, [mode, initialTab, resetTabOnMount, initialTaskId, location.key]);
     const isAdminUser = user?.role ? user.role === "admin" : userRole === "admin";
     const isTeamLead = Boolean(user?.is_tl);
+    const isEmployeeUser = (user?.role || userRole) === "employee";
     const [filterAssignee, setFilterAssignee] = useState<string | null>(null);
     const [filterReporter, setFilterReporter] = useState<string | null>(
         taskScope === "team" ? null : userRole === "admin" || user?.role === "admin" ? "mine" : null
@@ -621,7 +630,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             setDeptProjects((prev) => prev.includes(projectName) ? prev : [...prev, projectName]);
             setDeptProjectOwners((prev) => ({ ...prev, [projectName]: {
                 adminId: createdProject.created_by_admin ?? (isAdminUser ? myId : null),
-                employeeId: createdProject.created_by_employee ?? (isTeamLead ? myId : null),
+                employeeId: createdProject.created_by_employee ?? (isEmployeeUser ? myId : null),
             } }));
             setAddingCardCol(projectName);
             setNewProjectName("");
@@ -704,14 +713,15 @@ export default function JiraProjectView({ project, department, mode, initialTab,
     // Derive Trello project columns
     const trelloColumns = useMemo(() => {
         const set = new Set<string>();
+        const isDefaultProject = (name: string) => name.trim().toLowerCase() === "first project for normal";
         if (project?.project_name && project.project_name !== "General Tasks" && !deletedTrelloProjects.has(project.project_name)) {
-            set.add(project.project_name);
+            if (!isDefaultProject(project.project_name)) set.add(project.project_name);
         }
         deptProjects.forEach((p) => {
-            if (p && p !== "General Tasks") set.add(p);
+            if (p && p !== "General Tasks" && !isDefaultProject(p)) set.add(p);
         });
         tasks.forEach((t) => {
-            if (t.project_name && t.project_name !== "General Tasks") {
+            if (t.project_name && t.project_name !== "General Tasks" && !isDefaultProject(t.project_name)) {
                 set.add(t.project_name);
             }
         });
@@ -728,10 +738,10 @@ export default function JiraProjectView({ project, department, mode, initialTab,
         try {
             const pName = colProjectName;
             const isEmployee = userRole === "employee" || user?.role === "employee";
-            // Personal Tasks always assigns the new task to its creator. Team
-            // Tasks keeps assignee optional so the TL can delegate to a report.
+            // Personal Tasks always assigns to the creator. Team Leads can
+            // delegate to a selected report; with no selection, they self-assign.
             const assigneeId = taskScope === "team"
-                ? (inlineAssignee || null)
+                ? (inlineAssignee || (isTeamLead ? myId : null))
                 : isEmployee
                     ? myId
                     : isTeamLead
@@ -750,7 +760,8 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                     priority: "medium",
                     task_status: "not_started",
                     assigned_to: assigneeId,
-                    reporter: isTeamLead ? (myId ? `tl_${myId}` : null) : inlineReporter || null,
+                    workspace_scope: taskScope,
+                    reporter: inlineReporter || "",
                 }),
             });
             if (res.ok) {
@@ -758,6 +769,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 setNewCardTitle("");
                 setAddingCardCol(null);
                 setInlineAssignee(undefined);
+                setInlineReporter(undefined);
                 fetchTasks();
             } else {
                 const error = await res.json().catch(() => ({}));
@@ -773,6 +785,8 @@ export default function JiraProjectView({ project, department, mode, initialTab,
 
     // Fetch tasks for this project & mode
     const fetchTasks = async (silent = false) => {
+        const requestSequence = ++taskFetchSequence.current;
+        const isLatestRequest = () => requestSequence === taskFetchSequence.current;
         if (!silent) setLoading(true);
         try {
             const modeParam = mode ? `&mode=${mode}` : "";
@@ -791,7 +805,18 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 )}${modeParam}${bucketParam}${scopeParam}${notificationTaskParam}`;
             const res = await fetch(url, { headers: authHeaders() });
             if (res.ok) {
-                const data = await res.json();
+                const responseData = await res.json();
+                if (!isLatestRequest()) return;
+                const normalizeTaskStatus = (task: JiraTask) => (task.task_status || "not_started").trim().toLowerCase().replace(/\s+/g, "_");
+                const data = (Array.isArray(responseData) ? responseData : []).filter((task: JiraTask) => {
+                    if (initialTaskId && task.id === initialTaskId) return true;
+                    const taskStatus = normalizeTaskStatus(task);
+                    if (bucket === "active") return !["submitted", "resubmitted", "completed", "cancelled"].includes(taskStatus);
+                    if (bucket === "submitted" || bucket === "review") return ["submitted", "resubmitted"].includes(taskStatus);
+                    if (bucket === "completed") return taskStatus === "completed";
+                    if (bucket === "backlog") return task.assigned_to == null && task.assigned_to_admin == null;
+                    return true;
+                });
                 setTasks(data);
                 setSelectedTask((current) => current
                     ? data.find((task: JiraTask) => task.id === current.id) || current
@@ -801,6 +826,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                     headers: authHeaders(),
                 });
                 if (fallbackRes.ok) {
+                    if (!isLatestRequest()) return;
                     const allData: JiraTask[] = await fallbackRes.json();
                     const filtered = allData.filter((t) => {
                         const matchDept = !t.department || t.department.toLowerCase() === department.name.toLowerCase();
@@ -808,10 +834,12 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                         const matchMode = !mode || (mode === "recurring" ? t.is_recurring : !t.is_recurring);
                         const isEmployee = userRole === "employee" || user?.role === "employee";
                         const matchAssignee = !isEmployee || (myId ? t.assigned_to === myId : t.assigned_to_name === user?.name);
-                        const matchBucket = bucket === "all"
-                            || (bucket === "active" && !["submitted", "resubmitted", "completed", "cancelled"].includes(t.task_status))
-                            || ((bucket === "submitted" || bucket === "review") && ["submitted", "resubmitted"].includes(t.task_status))
-                            || (bucket === "completed" && t.task_status === "completed")
+                        const taskStatus = (t.task_status || "not_started").trim().toLowerCase().replace(/\s+/g, "_");
+                        const isNotificationTask = initialTaskId === t.id;
+                        const matchBucket = isNotificationTask || bucket === "all"
+                            || (bucket === "active" && !["submitted", "resubmitted", "completed", "cancelled"].includes(taskStatus))
+                            || ((bucket === "submitted" || bucket === "review") && ["submitted", "resubmitted"].includes(taskStatus))
+                            || (bucket === "completed" && taskStatus === "completed")
                             || (bucket === "backlog" && t.assigned_to == null && t.assigned_to_admin == null);
                         return matchDept && matchProj && matchMode && matchAssignee && matchBucket;
                     });
@@ -822,10 +850,11 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 }
             }
         } catch (err) {
+            if (!isLatestRequest()) return;
             console.error("Failed to load project tasks:", err);
             message.error("Could not fetch project tasks");
         } finally {
-            if (!silent) setLoading(false);
+            if (isLatestRequest() && !silent) setLoading(false);
         }
     };
 
@@ -852,13 +881,6 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             if (res.ok) {
                 const data = await res.json();
                 setReporters(data);
-                if (data.length > 0 && !inlineReporter) {
-                    const matchUser = data.find((r: any) => r.name?.toLowerCase() === (user?.name || "").toLowerCase()) ||
-                                      data.find((r: any) => r.type === "admin");
-                    if (matchUser) {
-                        setInlineReporter(matchUser.key);
-                    }
-                }
             }
         } catch (err) {
             console.error("Failed to fetch reporters:", err);
@@ -1458,7 +1480,12 @@ export default function JiraProjectView({ project, department, mode, initialTab,
 
         setCreateLoading(true);
         try {
-            const assigneeId = inlineAssignee || null;
+            const isEmployee = userRole === "employee" || user?.role === "employee";
+            const assigneeId = taskScope === "team"
+                ? (inlineAssignee || (isTeamLead ? myId : null))
+                : isEmployee
+                    ? myId
+                    : (inlineAssignee || null);
             const isRecurring = mode === "recurring";
             const requestUrl = isRecurring
                 ? `${BASE_URL}/api/tasks/recurring/create/`
@@ -1471,13 +1498,14 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 priority: inlinePriority,
                 task_status: "not_started",
                 assigned_to: assigneeId,
+                workspace_scope: taskScope,
                 start_date: inlineStartDate || dayjs().format("YYYY-MM-DD"),
                 due_date: inlineDueDate || null,
                 due_time: inlineDueTime || null,
                 allotted_hours: inlineAllottedHours,
                 allotted_minutes: inlineAllottedMinutes,
                 allotted_time: allotted,
-                reporter: isTeamLead ? (myId ? `tl_${myId}` : null) : inlineReporter || null,
+                reporter: inlineReporter || "",
             };
             if (isRecurring) {
                 payload.weekdays = [0, 1, 2, 3, 4, 5];
@@ -1505,6 +1533,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                 setInlineTaskName("");
                 setIsCreatingInline(false);
                 setInlineAssignee(undefined);
+                setInlineReporter(undefined);
                 setInlinePriority("medium");
                 setInlineStartDate(dayjs().format("YYYY-MM-DD"));
                 setInlineAllottedHours(0);
@@ -1609,11 +1638,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
             }
             if ((taskScope === "team" || isAdminUser) && filterReporter) {
                 if (isMineReporterSelection) {
-                    const isReportedByMe = (currentReporterKey && task.reporter_key === currentReporterKey)
-                        || (myId !== null && (isAdminUser
-                            ? task.assigned_by_admin === myId || task.created_by_admin === myId
-                            : task.assigned_by_employee === myId || task.created_by_employee === myId))
-                        || (!myId && task.assigned_by_name?.trim().toLowerCase() === user?.name.trim().toLowerCase());
+                    const isReportedByMe = !!currentReporterKey && task.reporter_key === currentReporterKey;
                     if (!isReportedByMe) return false;
                 } else if (task.reporter_key !== filterReporter) {
                     return false;
@@ -1638,13 +1663,17 @@ export default function JiraProjectView({ project, department, mode, initialTab,
 
     const projectMembers = useMemo(() => {
         const set = new Set<string>();
+        const isPersonalEmployeeWorkspace = isEmployeeUser && taskScope !== "team";
         tasks.forEach((t) => {
             if (t.assigned_to_name) set.add(t.assigned_to_name);
+            else if (isPersonalEmployeeWorkspace && myId !== null && t.assigned_to === myId && user?.name) set.add(user.name);
         });
-        (project.assignees || []).forEach((a) => set.add(a));
-        employees.forEach((e) => set.add(e.name));
+        if (!isPersonalEmployeeWorkspace) {
+            (project.assignees || []).forEach((a) => set.add(a));
+            employees.forEach((e) => set.add(e.name));
+        }
         return Array.from(set);
-    }, [tasks, project.assignees, employees]);
+    }, [tasks, project.assignees, employees, isEmployeeUser, taskScope, myId, user?.name]);
 
     const showReporterFilter = taskScope === "team" || isAdminUser;
     const reporterFilterLabel = showReporterFilter && filterReporter
@@ -2011,7 +2040,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                     </div>
                 )}
 
-                <Tooltip title={`${projectMembers.length} Project Contributors`}>
+                <Tooltip title={`${projectMembers.length} ${isEmployeeUser && taskScope !== "team" ? "Task Assignees" : "Project Contributors"}`}>
                     <button
                         style={{
                             background: "#f1f2f4",
@@ -2026,7 +2055,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             cursor: "pointer",
                             fontWeight: 600,
                         }}
-                        onClick={() => message.info(`Team Members: ${projectMembers.join(", ") || "All Members"}`)}
+                        onClick={() => message.info(`${isEmployeeUser && taskScope !== "team" ? "Task assignees" : "Team members"}: ${projectMembers.join(", ") || "None"}`)}
                     >
                         👥 <span style={{ fontSize: 12 }}>{projectMembers.length}</span>
                     </button>
@@ -2330,7 +2359,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                 start_date: dayjs(),
                                 allotted_hours: 0,
                                 allotted_minutes: 0,
-                                reporter: reporters[0]?.key,
+                                reporter: undefined,
                             });
                             setStartDate(dayjs());
                             setCreateTaskModalOpen(true);
@@ -2388,7 +2417,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             >
                                 <th style={{ padding: "10px 12px", width: 110 }}>Task ID</th>
                                 <th style={{ padding: "10px 12px", width: 120, whiteSpace: "nowrap" }}>Sub Task<br />ID</th>
-                                <th style={{ padding: "10px 12px", minWidth: 260 }}>
+                                <th style={{ padding: "10px 12px", minWidth: 280 }}>
                                     Task
                                 </th>
                                 <th style={{ padding: "10px 12px", width: 180 }}>Assignee</th>
@@ -2472,7 +2501,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             ) : (
                                 filteredTasks.map((task, taskIndex) => {
                                     const assigneeColors = getAvatarColor(task.assigned_to_name || "");
-                                    const reporterColors = getAvatarColor(task.assigned_by_name || "Admin");
+                                    const reporterColors = getAvatarColor(task.assigned_by_name || "");
                                     const submissionAttachments = (task.attachments || []).filter((attachment) => !attachment.is_creation_attachment);
                                     const statusMeta = normalizeStatus(task.task_status);
                                     const isAssigneeMenuOpen = activeAssigneeTaskId === task.id;
@@ -2774,7 +2803,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                         trigger={["click"]}
                                                     >
                                                         <div style={{ display: "flex", alignItems: "center", gap: 7, cursor: "pointer", whiteSpace: "nowrap" }} title="Click to change reporter">
-                                                            <div
+                                                            {task.assigned_by_name && <div
                                                                 style={{
                                                                     width: 22,
                                                                     height: 22,
@@ -2788,16 +2817,17 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                                     fontWeight: 700,
                                                                 }}
                                                             >
-                                                                {getInitials(task.assigned_by_name || "Admin")}
-                                                            </div>
+                                                                {getInitials(task.assigned_by_name)}
+                                                            </div>}
                                                             <span style={{ fontSize: 13, color: "#172b4d", whiteSpace: "nowrap" }}>
-                                                                {task.assigned_by_name || "Admin"}
+                                                                {task.assigned_by_name || "Select reporter"}
                                                             </span>
                                                             <DownOutlined style={{ fontSize: 9, color: "#94a3b8" }} />
                                                         </div>
                                                     </Dropdown>
                                                 ) : (
                                                     <div style={{ display: "flex", alignItems: "center", gap: 7, whiteSpace: "nowrap" }}>
+                                                        {task.assigned_by_name ? <>
                                                         <div
                                                             style={{
                                                                 width: 22,
@@ -2812,11 +2842,12 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                                 fontWeight: 700,
                                                             }}
                                                         >
-                                                            {getInitials(task.assigned_by_name || "Admin")}
+                                                            {getInitials(task.assigned_by_name)}
                                                         </div>
                                                         <span style={{ fontSize: 13, color: "#172b4d", whiteSpace: "nowrap" }}>
-                                                            {task.assigned_by_name || "Admin"}
+                                                            {task.assigned_by_name}
                                                         </span>
+                                                        </> : <span style={{ color: "#94a3b8" }}>—</span>}
                                                     </div>
                                                 )}
                                             </td>
@@ -3114,7 +3145,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                             {/* Config / Actions menu */}
                                             <td className="jira-table-cell" style={{ textAlign: "center" }}>
                                                 <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                                    {activeTab !== "submitted" && canDeleteTask(task) && (
+                                                    {!(["submitted", "review", "completed"].includes(activeTab)) && canDeleteTask(task) && (
                                                         <Tooltip title="Delete task">
                                                             <Button
                                                                 type="text"
@@ -3162,26 +3193,36 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                         <span style={{ color: "#94a3b8", fontSize: 12, fontStyle: "italic" }}>Auto</span>
                                     </td>
                                     {/* Task Name */}
-                                    <td style={{ padding: "10px 12px" }}>
-                                        <Input
+                                    <td style={{ padding: "10px 12px", minWidth: 280 }}>
+                                        <Input.TextArea
                                             ref={inlineInputRef}
                                             placeholder="What needs to be done? (Press Enter to create)"
+                                            autoSize={{ minRows: 2, maxRows: 4 }}
                                             value={inlineTaskName}
                                             onChange={(e) => setInlineTaskName(e.target.value)}
-                                            onPressEnter={handleQuickCreate}
+                                            onPressEnter={(e) => {
+                                                if (!e.shiftKey) {
+                                                    e.preventDefault();
+                                                    handleQuickCreate();
+                                                }
+                                            }}
                                             disabled={createLoading}
-                                            style={{ borderRadius: 6, borderColor: "#0c66e4", height: 34, fontSize: 13 }}
+                                            style={{ width: "100%", minWidth: 260, borderRadius: 6, borderColor: "#0c66e4", fontSize: 15, lineHeight: 1.5 }}
                                         />
                                     </td>
                                     <td style={{ padding: "10px 12px" }}>
-                                        <Select
-                                            placeholder="Assignee (optional)"
-                                            value={inlineAssignee}
-                                            onChange={(val) => setInlineAssignee(val)}
-                                            style={{ width: "100%" }}
-                                            allowClear
-                                            options={employees.map((e) => ({ value: e.id, label: e.name }))}
-                                        />
+                                        {isEmployeeUser && taskScope !== "team" ? (
+                                            <span style={{ color: "#626f86", fontSize: 12 }}>Assigned to {user?.name || "you"}</span>
+                                        ) : (
+                                            <Select
+                                                placeholder="Assignee (defaults to you)"
+                                                value={inlineAssignee}
+                                                onChange={(val) => setInlineAssignee(val)}
+                                                style={{ width: "100%" }}
+                                                allowClear
+                                                options={employees.map((e) => ({ value: e.id, label: e.name }))}
+                                            />
+                                        )}
                                     </td>
                                     {/* Status (Positioned after Assignee) */}
                                     <td style={{ padding: "10px 12px" }}>
@@ -3202,10 +3243,8 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     </td>
                                     {/* Reporter */}
                                     <td style={{ padding: "10px 12px" }}>
-                                        {isTeamLead ? (
-                                                <span style={{ color: "#626f86", fontSize: 12 }}>{user?.name || "You"}</span>
-                                        ) : <Select
-                                            placeholder="Reporter"
+                                        <Select
+                                            placeholder="Reporter (optional)"
                                             value={inlineReporter}
                                             onChange={(val) => setInlineReporter(val)}
                                             allowClear
@@ -3214,7 +3253,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                 value: r.key,
                                                 label: r.label,
                                             }))}
-                                        />}
+                                        />
                                     </td>
                                     {/* Due Date & Deadline Time */}
                                     <td style={{ padding: "8px 10px" }}>
@@ -3329,7 +3368,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                         start_date: dayjs(),
                                         allotted_hours: 0,
                                         allotted_minutes: 0,
-                                        reporter: reporters[0]?.key,
+                                        reporter: undefined,
                                     });
                                     setStartDate(dayjs());
                                     setCreateTaskModalOpen(true);
@@ -3353,7 +3392,10 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             )}
 
                             {activeTab === "list" && <button
-                                onClick={() => setIsCreatingInline(true)}
+                                onClick={() => {
+                                    setInlineReporter(undefined);
+                                    setIsCreatingInline(true);
+                                }}
                                 style={{
                                     background: "transparent",
                                     border: "none",
@@ -3712,6 +3754,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                         setAddingCardCol(colProjectName);
                                                         setNewCardTitle("");
                                                         setInlineAssignee(undefined);
+                                                        if (isEmployeeUser) setInlineReporter(undefined);
                                                     },
                                                 }],
                                                 ...(canDeleteDeptProject(colProjectName) ? [{
@@ -3913,7 +3956,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                 >
                                                     Add Card
                                                 </Button>
-                                                {isTeamLead && (
+                                                {isTeamLead && taskScope === "team" && (
                                                     <Select
                                                         size="small"
                                                         placeholder="Assignee (optional)"
@@ -3923,7 +3966,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                         options={employees.map((employee) => ({ value: employee.id, label: employee.name }))}
                                                     />
                                                 )}
-                                                {!isTeamLead && reporters.length > 0 && (
+                                                {isEmployeeUser && reporters.length > 0 && (
                                                     <Select
                                                         size="small"
                                                         placeholder="Reporter"
@@ -3959,6 +4002,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                             setAddingCardCol(colProjectName);
                                             setNewCardTitle("");
                                             setInlineAssignee(undefined);
+                                                    if (isEmployeeUser) setInlineReporter(undefined);
                                         }}
                                     >
                                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -3981,7 +4025,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                             background: isAddingProject ? "#f1f2f4" : "rgba(255, 255, 255, 0.6)",
                             border: "1px dashed #cbd5e1",
                             padding: isAddingProject ? "12px" : "8px 12px",
-                            display: (isAdminUser || isTeamLead) ? "flex" : "none",
+                            display: (isAdminUser || isEmployeeUser) ? "flex" : "none",
                             flexDirection: "column",
                             justifyContent: "center",
                         }}
@@ -4258,27 +4302,6 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                         ) : (
                                             <div style={{ display: "flex", flexDirection: "column", gap: 14, opacity: scheduleDefinition.is_active ? 1 : 0.65 }}>
                                                 {!scheduleDefinition.is_active && <Tag color="default" style={{ width: "fit-content", margin: 0 }}>Schedule stopped</Tag>}
-                                                <div>
-                                                    <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", marginBottom: 5 }}>ASSIGNEE</div>
-                                                    <Select
-                                                        allowClear
-                                                        disabled={scheduleSaving || !scheduleDefinition.is_active}
-                                                        placeholder="Assign now or later"
-                                                        value={scheduleDefinition.assigned_to != null ? `employee_${scheduleDefinition.assigned_to}` : scheduleDefinition.assigned_to_admin != null ? `admin_${scheduleDefinition.assigned_to_admin}` : undefined}
-                                                        options={[
-                                                            ...employees.map((employee) => ({ value: `employee_${employee.id}`, label: employee.name })),
-                                                            ...reporters.filter((reporter) => reporter.type === "admin").map((reporter) => ({ value: `admin_${reporter.id}`, label: `${reporter.name} (Admin)` })),
-                                                        ]}
-                                                        onChange={(value) => {
-                                                            const [kind, id] = String(value || "").split("_");
-                                                            updateRecurringSchedule({
-                                                                assigned_to: kind === "employee" ? Number(id) : null,
-                                                                assigned_to_admin: kind === "admin" ? Number(id) : null,
-                                                            });
-                                                        }}
-                                                        style={{ width: "100%" }}
-                                                    />
-                                                </div>
                                                 <div>
                                                     <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", marginBottom: 7 }}>REPEAT ON</div>
                                                     <Checkbox.Group
@@ -4749,6 +4772,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                     </div>
                                 </div>
 
+                                {!selectedTask.is_recurring && <>
                                 {/* SCREENSHOT 3: START DATE */}
                                 <div>
                                     <div style={{ marginBottom: 4 }}>
@@ -4814,6 +4838,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                         style={{ width: "100%", borderRadius: 6 }}
                                     />
                                 </div>
+                                </>}
 
                                 {/* Reporter */}
                                 <div>
@@ -4843,6 +4868,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                         />
                                     ) : (
                                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                            {selectedTask.assigned_by_name ? <>
                                             <div
                                                 style={{
                                                     width: 22,
@@ -4857,11 +4883,12 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                                                     fontWeight: 700,
                                                 }}
                                             >
-                                                {getInitials(selectedTask.assigned_by_name || "Admin")}
+                                                {getInitials(selectedTask.assigned_by_name)}
                                             </div>
                                             <span style={{ fontSize: 13, fontWeight: 500 }}>
-                                                {selectedTask.assigned_by_name || "Admin"}
+                                                {selectedTask.assigned_by_name}
                                             </span>
+                                            </> : <span style={{ color: "#94a3b8" }}>Not set</span>}
                                         </div>
                                     )}
                                 </div>
@@ -5118,7 +5145,7 @@ export default function JiraProjectView({ project, department, mode, initialTab,
                         allotted_minutes: 0,
                         department: department.name,
                         project_name: project?.project_name || "",
-                        reporter: reporters[0]?.key,
+                        reporter: undefined,
                         recurring_start_date: dayjs(),
                     }}
                     style={{ marginTop: 14 }}
